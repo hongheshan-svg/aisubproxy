@@ -1,6 +1,7 @@
 'use strict';
 const store = require('../mysql-store');
 const api = require('../gpt-api-client');
+const subscription = require('../subscription-check');
 const { handleActivationRequest, runGptApiWorker, activeForegroundJobs, updater } = require('../server');
 
 function request(cdk = 'test-code') {
@@ -118,6 +119,7 @@ describe('upstream outcome handling', () => {
         vi.spyOn(store, 'recordCardUsage').mockResolvedValue();
         vi.spyOn(store, 'resetCdkFailure').mockResolvedValue();
         vi.spyOn(api, 'inspectPay').mockResolvedValue({ success: true });
+        vi.spyOn(subscription, 'cancelAutoRenew').mockResolvedValue({ ok: true, data: { autoRenewRaw: false, cancelled: true } });
         vi.spyOn(api, 'submitPay').mockResolvedValue({ success: true, orderId: 12, taskId: 34, data: {} });
         vi.spyOn(api, 'queryTask').mockResolvedValue({ success: true, rawStatus: 'running', data: {} });
         vi.spyOn(api, 'queryOrder').mockResolvedValue({ success: true, rawStatus: 'running', data: {} });
@@ -160,5 +162,33 @@ describe('upstream outcome handling', () => {
         await run();
         expect(api.queryOrder).not.toHaveBeenCalled();
         expect(store.markCdkUnused).not.toHaveBeenCalled();
+    });
+    it('turns off auto-renewal once after a confirmed success', async () => {
+        api.queryTask.mockResolvedValue({ success: true, rawStatus: 'success', data: { result: { ok: true } } });
+        await run();
+        expect(subscription.cancelAutoRenew).toHaveBeenCalledTimes(1);
+        expect(store.updateTaskLog).toHaveBeenLastCalledWith('job', expect.objectContaining({
+            status: 'success', message: '第三方代充开通成功；已关闭自动续费'
+        }));
+    });
+    it('still turns off auto-renewal when accounting fails after payment', async () => {
+        api.queryTask.mockResolvedValue({ success: true, rawStatus: 'success', data: { result: { ok: true } } });
+        store.recordCardUsage.mockRejectedValue(new Error('accounting unavailable'));
+        await run();
+        expect(subscription.cancelAutoRenew).toHaveBeenCalledTimes(1);
+    });
+    it('keeps the order successful but flags it when renewal cannot be turned off', async () => {
+        api.queryTask.mockResolvedValue({ success: true, rawStatus: 'success', data: { result: { ok: true } } });
+        subscription.cancelAutoRenew.mockResolvedValue({ ok: false, statusCode: 403, error: 'blocked' });
+        await run();
+        expect(subscription.cancelAutoRenew).toHaveBeenCalledTimes(5);
+        expect(store.updateTaskLog).toHaveBeenLastCalledWith('job', expect.objectContaining({
+            status: 'success', message: expect.stringContaining('自动续费未能关闭')
+        }));
+        expect(store.markCdkUnused).not.toHaveBeenCalled();
+    });
+    it('does not touch the subscription when payment is not confirmed', async () => {
+        await run();
+        expect(subscription.cancelAutoRenew).not.toHaveBeenCalled();
     });
 });

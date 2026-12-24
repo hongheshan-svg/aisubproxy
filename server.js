@@ -23,6 +23,7 @@ const browserPool = require('./browser-pool');
 const { buildWorkerRuntimeEnv } = require('./browser-runtime');
 const { resolveClientEnvironment } = require('./session-environment');
 const { querySubscriptionBySession, validateSessionTokenForQuery, cancelAutoRenew, resumeAutoRenew } = require('./subscription-check');
+const { cancelRenewalAfterActivation } = require('./auto-cancel-renewal');
 const gptApi = require('./gpt-api-client');
 const { createBrandingService, MAX_LOGO_BYTES } = require('./branding');
 const { createCdks, createCdkRateLimiter } = require('./cdk-security');
@@ -2279,6 +2280,26 @@ function notifyTaskOutcome({ event, email, cdk, jobKey, message }) {
     fireTelegramNotification(event, { email, cdk, jobKey, message });
 }
 
+async function finishRenewalCancellation({ jobKey, token, email, cdk, message }) {
+    try {
+        const result = await cancelRenewalAfterActivation(token, {
+            email,
+            log: (text) => logTask(jobKey, text, 'warn')
+        });
+        const note = result.ok ? '已关闭自动续费' : '自动续费未能关闭，请手动取消';
+        logTask(jobKey, result.ok ? note : `${note}: ${result.error}`, result.ok ? 'log' : 'error');
+        if (!result.ok) {
+            notifyTaskOutcome({
+                event: 'renewal_cancel_failed', email, cdk, jobKey,
+                message: `${result.error}。请在后台手动取消续费，否则下期会继续扣款`
+            });
+        }
+        await store.updateTaskLog(jobKey, { status: 'success', message: `${message}；${note}`.slice(0, 255), cdkCode: cdk });
+    } catch (error) {
+        logTask(jobKey, `自动续费处理结果记录失败: ${error.message}`, 'error');
+    }
+}
+
 app.post('/api/admin/telegram', async (req, res) => {
     try {
         await ensureStoreReady();
@@ -3325,6 +3346,7 @@ async function runGptApiWorker({ task, token, session, cdk, planType, paymentPla
     let reservedCard = null;
     let confirmedStatus = '';
     let submissionStarted = false;
+    let outcomeMessage = '';
 
     const setProgress = async (status, progress, message, extra = {}) => {
         await store.updateTaskLog(jobKey, { status, progress, message, ...extra });
@@ -3492,6 +3514,7 @@ async function runGptApiWorker({ task, token, session, cdk, planType, paymentPla
             });
         }
 
+        outcomeMessage = finalMessage;
         if (finalStatus === 'success') {
             shouldRollbackCdk = false;
             await store.resetCdkFailure(cdk);
@@ -3510,6 +3533,7 @@ async function runGptApiWorker({ task, token, session, cdk, planType, paymentPla
         const message = status === 'manual'
             ? '订单结果暂未确认，卡密已保留，请联系管理员核实，勿重复提交'
             : status === 'success' ? '开通成功，后续记录同步异常，请联系管理员核对' : error.message;
+        outcomeMessage = message;
         await store.updateTaskLog(jobKey, {
             status,
             message,
@@ -3526,6 +3550,13 @@ async function runGptApiWorker({ task, token, session, cdk, planType, paymentPla
         });
         notifyTaskOutcome({ event: status === 'success' ? 'success' : 'failure', email: accountEmail, cdk, jobKey, message });
     } finally {
+        if (confirmedStatus === 'success') {
+            await finishRenewalCancellation({
+                jobKey, token, cdk,
+                email: extractEmailFromSession(session) || accountEmail,
+                message: outcomeMessage || '开通成功'
+            });
+        }
         releaseForegroundSlot(jobKey);
         if (shouldRollbackCdk) {
             await store.markCdkUnused(cdk).catch(() => { });
@@ -3565,6 +3596,7 @@ function spawnActivationWorker({ task, token, sessionRaw, cdk, cdkDetails, clien
         const allOutputs = [];
         let shouldRollbackCdk = true;
         let lastProgress = 0;
+        let outcomeMessage = '';
         const accountEmail = extractEmailFromSession(sessionRaw) || task.tokenPreview || '';
 
         try {
@@ -3681,6 +3713,7 @@ function spawnActivationWorker({ task, token, sessionRaw, cdk, cdkDetails, clien
                 ? { ...finalRun.analysis, status: 'failed', message: String(finalRun.analysis.message || '激活失败').replace('，准备重试', '') }
                 : finalRun?.analysis;
             const finalStatus = normalizedAnalysis?.status || 'failed';
+            outcomeMessage = normalizedAnalysis?.message || '';
 
             const finalProgress = normalizeTaskProgress(finalStatus === 'success' ? 100 : lastProgress, finalStatus, lastProgress);
             const taskMedia = extractTaskMediaFromOutput(rawOutput);
@@ -3780,6 +3813,7 @@ function spawnActivationWorker({ task, token, sessionRaw, cdk, cdkDetails, clien
             logTask(task.jobKey, `后台任务异常: ${bgError.message}`, 'error');
             const status = shouldRollbackCdk ? 'failed' : 'success';
             const message = shouldRollbackCdk ? bgError.message : '开通成功，后续记录同步异常，请联系管理员核对';
+            outcomeMessage = message;
             await store.updateTaskLog(task.jobKey, {
                 status,
                 message,
@@ -3806,6 +3840,14 @@ function spawnActivationWorker({ task, token, sessionRaw, cdk, cdkDetails, clien
             if (shouldRollbackCdk) {
                 await store.markCdkUnused(cdk).catch((error) => {
                     console.error(`[CDK rollback] ${task.jobKey}:`, error);
+                });
+            }
+            // The CDK stays consumed only when the payment succeeded.
+            if (!shouldRollbackCdk) {
+                await finishRenewalCancellation({
+                    jobKey: task.jobKey, token, cdk,
+                    email: accountEmail,
+                    message: outcomeMessage || '激活成功'
                 });
             }
             releaseForegroundSlot(task.jobKey);

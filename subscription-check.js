@@ -444,7 +444,7 @@ async function cancelAutoRenew(accessToken, options = {}) {
     }
 
     if (!subscription.hasActiveSubscription) {
-        return { ok: false, statusCode: 400, error: '账号当前无有效订阅，无需取消自动续费' };
+        return { ok: false, statusCode: 400, retryable: true, error: '账号当前无有效订阅，无需取消自动续费' };
     }
 
     if (subscription.autoRenewRaw === false) {

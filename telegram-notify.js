@@ -5,6 +5,7 @@ const axios = require('axios');
 const EVENT_LABELS = {
     success: '✅ 开通成功',
     failure: '❌ 开通失败',
+    renewal_cancel_failed: '⚠️ 自动续费未关闭',
     card_pool_empty: '⚠️ 卡池已耗尽',
     admin_login_success: '🔐 后台登录成功',
     admin_login_failed: '⛔ 后台登录失败',
@@ -89,7 +90,7 @@ function shouldNotifyEvent(settings, event) {
     if (event === 'success') {
         return Boolean(settings.on_success);
     }
-    if (event === 'failure') {
+    if (event === 'failure' || event === 'renewal_cancel_failed') {
         return Boolean(settings.on_failure);
     }
     if (event === 'card_pool_empty') {

@@ -729,6 +729,17 @@ async function assertAccessTokenActive(requestContext, accessToken, clientEnv = 
     }
 }
 
+async function fetchLiveSession(requestContext, options = {}) {
+    const forceRefresh = options.forceRefresh === true;
+    const reason = String(options.reason || 'token_expired').trim() || 'token_expired';
+    const timeout = Number(options.timeout || 20000);
+    const url = forceRefresh
+        ? `${CHATGPT_ORIGIN}/api/auth/session?refresh=true&reason=${encodeURIComponent(reason)}`
+        : `${CHATGPT_ORIGIN}/api/auth/session`;
+    const response = await requestContext.get(url, { timeout });
+    return response.ok() ? await response.json().catch(() => null) : null;
+}
+
 async function bootstrapChatGptSession(page, sessionRaw, options = {}) {
     const resolved = resolveSessionInput(sessionRaw);
     if (!resolved?.accessToken) {
@@ -761,10 +772,22 @@ async function bootstrapChatGptSession(page, sessionRaw, options = {}) {
     }
 
     // 使用未拦截的会话接口，真实刷新 token 后再校验和创建 Checkout。
-    const response = await page.context().request.get(`${CHATGPT_ORIGIN}/api/auth/session`, { timeout: 20000 });
-    const live = response.ok() ? await response.json().catch(() => null) : null;
+    let live = await fetchLiveSession(page.context().request, { timeout: 20000 });
     adoptVerifiedSession(sessionData, live);
-    const tokenCheck = await assertAccessTokenActive(page.context().request, sessionData.accessToken, options.clientEnv);
+    let tokenCheck = await assertAccessTokenActive(page.context().request, sessionData.accessToken, options.clientEnv);
+    if (!tokenCheck.ok && tokenCheck.status === 401 && !tokenCheck.revoked) {
+        console.warn('[Session] accessToken 返回 401，尝试强制刷新 /api/auth/session?refresh=true...');
+        const refreshed = await fetchLiveSession(page.context().request, {
+            forceRefresh: true,
+            reason: 'token_expired',
+            timeout: 20000
+        }).catch(() => null);
+        if (refreshed?.accessToken) {
+            live = refreshed;
+            adoptVerifiedSession(sessionData, live);
+            tokenCheck = await assertAccessTokenActive(page.context().request, sessionData.accessToken, options.clientEnv);
+        }
+    }
     if (!tokenCheck.ok) {
         if (tokenCheck.revoked || tokenCheck.status === 401) throw new Error(tokenCheck.error);
         console.warn(`[Session] 登录校验暂不可用（HTTP ${tokenCheck.status || 'network'}），继续以真实 Cookie 和页面状态验证`);
@@ -840,6 +863,7 @@ module.exports = {
     installSessionCookieGuard,
     setupChatGptSessionAuth,
     bootstrapChatGptSession,
+    fetchLiveSession,
     assertAccessTokenActive,
     assertChatGptLoggedIn,
     parseSessionJson,

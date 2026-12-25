@@ -4,7 +4,7 @@ const { openApiCheckout } = require('./chatgpt');
 const { ensureCardPaymentTabSelected, uncheckSavePaymentDetails } = require('./stripe-payment');
 const store = require('./mysql-store');
 const { getRegionConfig, getRegionBrowserProfile } = require('./region-config');
-const { installChatGptSession, bootstrapChatGptSession, CHATGPT_ORIGIN } = require('./session-auth');
+const { installChatGptSession, bootstrapChatGptSession, fetchLiveSession } = require('./session-auth');
 const { cancelRenewalAfterActivation } = require('./auto-cancel-renewal');
 const { connectTaskBrowser, applyCdpEnv, closeTaskBrowser } = require('./browser-runtime');
 const { preparePlaywrightProxy } = require('./playwright-proxy');
@@ -508,13 +508,15 @@ async function run() {
                 console.log(`SUCCESS_SCREENSHOT: ${screenshotPath}`);
             }
 
-            // 在关闭已登录浏览器会话前，用刷新后的最新 accessToken + 同代理上下文直接关闭自动续费
+            // 在关闭已登录浏览器会话前，强制刷新升级后的最新 accessToken + 同代理上下文直接关闭自动续费
             try {
                 const fetchFreshSessionToken = async () => {
                     try {
-                        const resp = await context.request.get(`${CHATGPT_ORIGIN}/api/auth/session`, { timeout: 15000 });
-                        if (!resp.ok()) return '';
-                        const live = await resp.json().catch(() => null);
+                        const live = await fetchLiveSession(context.request, {
+                            forceRefresh: true,
+                            reason: 'token_expired',
+                            timeout: 15000
+                        });
                         return String(live?.accessToken || '').trim();
                     } catch (_) {
                         return '';

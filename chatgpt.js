@@ -404,8 +404,7 @@ async function openApiCheckout(page, { accessToken, planType, country, currency,
     }
 
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
-    await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {});
-    await page.waitForTimeout(2000);
+    await page.waitForTimeout(1000);
 
     const { hasVisibleLoginChrome, isCheckoutLoginGate, buildSessionNotLoggedInError } = require('./auth-page-detect');
     if (await isCheckoutLoginGate(page) || await hasVisibleLoginChrome(page)) {

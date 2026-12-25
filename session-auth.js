@@ -736,7 +736,11 @@ async function fetchLiveSession(requestContext, options = {}) {
     const url = forceRefresh
         ? `${CHATGPT_ORIGIN}/api/auth/session?refresh=true&reason=${encodeURIComponent(reason)}`
         : `${CHATGPT_ORIGIN}/api/auth/session`;
-    const response = await requestContext.get(url, { timeout });
+    const reqOpts = { timeout };
+    if (options.clientEnv) {
+        reqOpts.headers = buildSessionApiHeaders(options.clientEnv);
+    }
+    const response = await requestContext.get(url, reqOpts);
     return response.ok() ? await response.json().catch(() => null) : null;
 }
 
@@ -754,6 +758,47 @@ async function bootstrapChatGptSession(page, sessionRaw, options = {}) {
     }
 
     console.log('🔐 [步骤] 正在使用 Session 登录 ChatGPT...');
+
+    // 若 installChatGptSession 已通过真实首页与 /api/auth/session 校验，先直接验证 accessToken；
+    // 通过后无需再次打开首页并重跑 10-15s 的 UI 探针，直接进入 Checkout 流程。
+    if (options.cookieVerified === true && sessionData?.accessToken) {
+        let fastCheck = await assertAccessTokenActive(page.context().request, sessionData.accessToken, options.clientEnv);
+        if (!fastCheck.ok && fastCheck.status === 401 && !fastCheck.revoked) {
+            console.warn('[Session] accessToken 返回 401，尝试强制刷新 /api/auth/session?refresh=true...');
+            const refreshed = await fetchLiveSession(page.context().request, {
+                forceRefresh: true,
+                reason: 'token_expired',
+                clientEnv: options.clientEnv,
+                timeout: 20000
+            }).catch(() => null);
+            if (refreshed?.accessToken) {
+                adoptVerifiedSession(sessionData, refreshed);
+                fastCheck = await assertAccessTokenActive(page.context().request, sessionData.accessToken, options.clientEnv);
+            }
+        }
+        if (fastCheck.ok) {
+            const resolvedEmail = sessionData?.user?.email || email || extractProfileFromToken(resolved.accessToken).email;
+            console.log(`✅ [步骤] Session 登录成功: ${resolvedEmail}（复用已验证会话）`);
+            return {
+                email: resolvedEmail,
+                session: sessionData,
+                hasSessionCookie: Boolean(
+                    process.env.CHATGPT_SESSION_COOKIE
+                    || process.env.CHATGPT_SESSION_TOKEN
+                    || sessionData.sessionToken
+                    || sessionData.session_token
+                    || sessionData['__Secure-next-auth.session-token']
+                    || (Array.isArray(sessionData.cookies) && sessionData.cookies.length > 0)
+                    || sessionData.cookieHeader
+                    || sessionData.cookie_header
+                )
+            };
+        }
+        if (fastCheck.revoked) {
+            throw new Error(fastCheck.error);
+        }
+        console.warn(`[Session] 快速校验未通过（HTTP ${fastCheck.status || 'network'}），回退完整首页登录流程`);
+    }
 
     await page.goto(`${CHATGPT_ORIGIN}/`, {
         waitUntil: 'domcontentloaded',

@@ -2,7 +2,7 @@
 const { resolveClientEnvironment, timezoneFromClientEnv, buildSessionApiHeaders } = require('../session-environment');
 const { buildBrowserEnvironment } = require('../browser-environment');
 const { collectCookieSpecs, toPlaywrightCookie, expandSessionTokenCookies, installChatGptSession,
-    adoptVerifiedSession, installSessionCookieGuard, fetchLiveSession } = require('../session-auth');
+    adoptVerifiedSession, installSessionCookieGuard, fetchLiveSession, bootstrapChatGptSession } = require('../session-auth');
 
 const macUa = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36';
 const defaults = { realUserAgent: macUa, locale: 'en-US', timezoneId: 'America/New_York' };
@@ -170,6 +170,17 @@ it('uses refresh=true&reason=token_expired when forcing a live session token ref
     const data = await fetchLiveSession({ get }, { forceRefresh: true, reason: 'token_expired', timeout: 15000 });
     expect(get).toHaveBeenCalledWith('https://chatgpt.com/api/auth/session?refresh=true&reason=token_expired', { timeout: 15000 });
     expect(data).toEqual({ accessToken: 'refreshed-jwt' });
+});
+
+it('reuses a verified session in bootstrapChatGptSession without navigating to home a second time', async () => {
+    const goto = vi.fn();
+    const get = vi.fn().mockResolvedValue({ status: () => 200, text: async () => '{}' });
+    const page = { goto, context: () => ({ request: { get } }) };
+    const session = fixture();
+    const res = await bootstrapChatGptSession(page, session, { sessionData: session, cookieVerified: true });
+    expect(res.email).toBe('test@example.com');
+    expect(goto).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledWith('https://chatgpt.com/backend-api/me', expect.any(Object));
 });
 
 it('observes session rotation and does not restore a cookie cleared by the server', async () => {

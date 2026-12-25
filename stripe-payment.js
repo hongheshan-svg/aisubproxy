@@ -232,7 +232,7 @@ async function ensureCardPaymentTabSelected(page, options = {}) {
  * @param {number} [timeout]
  * @returns {Promise<boolean>} 是否确认未勾选
  */
-async function uncheckSavePaymentDetails(page, timeout = 2000) {
+async function uncheckSavePaymentDetails(page, timeout = 600) {
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -592,12 +592,12 @@ async function completeStripeCardPayment(page, cardInfo, address, options = {}) 
             };
         }
         await prepareCheckoutCardSection(page);
-        await page.waitForTimeout(1000);
+        await page.waitForTimeout(150);
 
         console.log('[Stripe] Step 1: 确认 Card 新卡表单...');
         const openAiCheckout = isOpenAiCustomCheckout(page);
         await ensureCardPaymentTabSelected(page);
-        await uncheckSavePaymentDetails(page);
+        await uncheckSavePaymentDetails(page, 600);
 
         console.log('[Stripe] Step 2: 填写信用卡字段（iframe 自动识别）...');
         const fillResult = await fillCardFieldsOpenAiCheckout(page, cardInfo, ELEMENT_TIMEOUT);
@@ -845,6 +845,15 @@ async function handlePostSubmitPhase(page) {
     console.log(`[Stripe] Step 9.5: 并行等待 hCaptcha 弹层或拒付结果（最长 ${Math.round(overlayWaitMs / 1000)}s）...`);
 
     while (Date.now() < deadline) {
+        // 优先检查 URL 跳转：避免扣款成功页面卸载 Stripe iframe 时在后续 DOM/iframe 扫描上挂起
+        const urlBefore = page.url();
+        if (urlBefore.includes('redirect_status=succeeded')) {
+            return { action: 'success' };
+        }
+        if (/chatgpt\.com/i.test(urlBefore) && !/\/checkout\//i.test(urlBefore)) {
+            return { action: 'success' };
+        }
+
         const declineMsg = await detectPaymentDeclineOnPage(page);
         if (declineMsg) {
             console.log(`[Stripe] ❌ 提交后快速检测到拒付（未出现验证）: ${declineMsg}`);
@@ -854,6 +863,12 @@ async function handlePostSubmitPhase(page) {
                 declineMsg,
                 screenshot: screenshotPath
             };
+        }
+
+        const urlAfterDecline = page.url();
+        if (urlAfterDecline.includes('redirect_status=succeeded')
+            || (/chatgpt\.com/i.test(urlAfterDecline) && !/\/checkout\//i.test(urlAfterDecline))) {
+            return { action: 'success' };
         }
 
         if (await hasAnyCheckoutCaptchaSignal(page)) {
@@ -1233,10 +1248,10 @@ async function resolveElementTag(el) {
     return el.evaluate((node) => node.tagName.toLowerCase()).catch(() => '');
 }
 
-async function fillFirstVisibleSelector(page, selectors, value, logLabel, waitMs = 8000) {
+async function fillFirstVisibleSelector(page, selectors, value, logLabel, waitMs = 2000) {
     if (value === undefined || value === null || String(value) === '') return false;
     const deadline = Date.now() + waitMs;
-    while (Date.now() < deadline) {
+    do {
         for (const sel of selectors) {
             try {
                 const el = page.locator(sel).first();
@@ -1256,8 +1271,10 @@ async function fillFirstVisibleSelector(page, selectors, value, logLabel, waitMs
                 return true;
             } catch (_) { /* next selector */ }
         }
-        await page.waitForTimeout(500);
-    }
+        if (Date.now() < deadline) {
+            await page.waitForTimeout(350);
+        }
+    } while (Date.now() < deadline);
     return false;
 }
 
@@ -1425,8 +1442,24 @@ async function suppressGoogleAddressAutocomplete(page) {
 // 关闭 Address line 1 触发的 Google Places 自动补全下拉（我们分字段填地址，不能选建议项）
 async function dismissAddressAutocomplete(page) {
     try {
+        // 先用一次同步 DOM 检测快速短路，没有联想下拉时直接返回（避免每次白等 2s+）
+        const hasPopup = await page.evaluate(() => {
+            const pacs = document.querySelectorAll('.pac-container');
+            for (const el of pacs) {
+                const style = window.getComputedStyle(el);
+                if (style && style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0) {
+                    return true;
+                }
+            }
+            const bodyText = document.body?.innerText || '';
+            return /Suggestions powered by Google/i.test(bodyText);
+        }).catch(() => false);
+        if (!hasPopup) {
+            return;
+        }
+
         const suggestion = page.getByText(/Suggestions powered by Google/i).first();
-        const hadDropdown = await suggestion.isVisible({ timeout: 800 }).catch(() => false);
+        const hadDropdown = await suggestion.isVisible({ timeout: 300 }).catch(() => false);
         if (hadDropdown) {
             console.log('  [Stripe] 检测到 Google 地址联想下拉，正在关闭...');
         }
@@ -1434,9 +1467,9 @@ async function dismissAddressAutocomplete(page) {
         // 1) 优先点击下拉里的关闭按钮（× icon）
         if (hadDropdown) {
             const closeBtn = page.locator('[aria-label*="close" i], [aria-label*="关闭" i], button:has-text("×")').first();
-            if (await closeBtn.isVisible({ timeout: 400 }).catch(() => false)) {
+            if ((await closeBtn.count()) > 0 && await closeBtn.isVisible({ timeout: 300 }).catch(() => false)) {
                 await closeBtn.click({ timeout: 1000 }).catch(() => { });
-                await page.waitForTimeout(200);
+                await page.waitForTimeout(150);
             }
         }
 
@@ -1450,27 +1483,27 @@ async function dismissAddressAutocomplete(page) {
 
         // 3) 连按两次 Escape
         await page.keyboard.press('Escape').catch(() => { });
-        await page.waitForTimeout(150);
+        await page.waitForTimeout(120);
         await page.keyboard.press('Escape').catch(() => { });
-        await page.waitForTimeout(150);
+        await page.waitForTimeout(120);
 
         // 4) 点击中性区域（右侧套餐卡 / 账单标题）彻底收起下拉
         const heading = page.getByText(/^\s*Billing address\s*$|^\s*账单地址\s*$/i).first();
-        if (await heading.isVisible({ timeout: 600 }).catch(() => false)) {
+        if ((await heading.count()) > 0 && await heading.isVisible({ timeout: 300 }).catch(() => false)) {
             await heading.click({ timeout: 1000 }).catch(() => { });
         } else {
             await page.mouse.click(12, 12).catch(() => { });
         }
-        await page.waitForTimeout(300);
+        await page.waitForTimeout(150);
 
         // 5) 终检：仍在则再 Escape + 隐藏
-        if (await suggestion.isVisible({ timeout: 400 }).catch(() => false)) {
+        if (await suggestion.isVisible({ timeout: 250 }).catch(() => false)) {
             await page.keyboard.press('Escape').catch(() => { });
             await page.evaluate(() => {
                 document.querySelectorAll('.pac-container').forEach((el) => { el.style.display = 'none'; });
             }).catch(() => { });
-            await page.waitForTimeout(200);
-            const still = await suggestion.isVisible({ timeout: 300 }).catch(() => false);
+            await page.waitForTimeout(150);
+            const still = await suggestion.isVisible({ timeout: 200 }).catch(() => false);
             console.log(`  [Stripe] ${still ? '⚠️ 地址联想下拉仍可见' : '✅ 地址联想下拉已关闭'}`);
         } else if (hadDropdown) {
             console.log('  [Stripe] ✅ 地址联想下拉已关闭');
@@ -1479,12 +1512,14 @@ async function dismissAddressAutocomplete(page) {
 }
 
 async function focusOpenAiBillingSection(page) {
-    await page.locator('body').click({ position: { x: 12, y: 12 }, timeout: 2000 }).catch(() => { });
+    await page.locator('body').click({ position: { x: 12, y: 12 }, timeout: 1500 }).catch(() => { });
     await page.keyboard.press('Escape').catch(() => { });
     const heading = page.getByText(/^Billing address$|^账单地址$/i).first();
-    await heading.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => { });
-    await heading.click({ timeout: 5000 }).catch(() => { });
-    await page.waitForTimeout(700);
+    if ((await heading.count()) > 0) {
+        await heading.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => { });
+        await heading.click({ timeout: 3000 }).catch(() => { });
+    }
+    await page.waitForTimeout(150);
 }
 
 async function getBillingInputsBelowHeading(page) {
@@ -1637,7 +1672,15 @@ async function fillOpenAiBillingDirect(page, address, fullName, baselineAmount =
     const countryCode = String(address.country || 'US').trim().toUpperCase() || 'US';
     const filled = { name: false, country: false, line1: false, city: false, postal: false, state: false };
 
-    const directWait = 800;
+    // 若主页面根本不含旧版 #billingAddress-* / autocomplete="billing ..." DOM，直接跳过直连轮询
+    const hasDirectDom = await page.evaluate(() => Boolean(document.querySelector(
+        '#billingAddress-countryInput, select[name="country"], #billingAddress-nameInput, input[autocomplete^="billing "], #billingAddress-addressLine1Input, #billingAddressLine1, input[name="addressLine1"]'
+    ))).catch(() => false);
+    if (!hasDirectDom) {
+        return filled;
+    }
+
+    const directWait = 600;
     console.log('  [Stripe] 税区优先：国家 → 州 → 邮编 → 街道/城市 → 姓名');
 
     const countryOptions = countryCode === 'PH'
@@ -1815,22 +1858,22 @@ async function findBillingControl(page, labelPatterns, role = 'textbox') {
 
     for (const pat of patterns) {
         try {
-            const byPlaceholder = page.getByPlaceholder(pat, { exact: false });
-            const phCount = await byPlaceholder.count();
-            for (let i = phCount - 1; i >= 0; i -= 1) {
-                const el = byPlaceholder.nth(i);
-                if (await el.isVisible({ timeout: 800 }).catch(() => false)) {
+            const byLabel = page.getByLabel(pat, { exact: false });
+            const count = await byLabel.count();
+            for (let i = count - 1; i >= 0; i -= 1) {
+                const el = byLabel.nth(i);
+                if (await el.isVisible({ timeout: 250 }).catch(() => false)) {
                     return el;
                 }
             }
         } catch (_) { /* next */ }
 
         try {
-            const byLabel = page.getByLabel(pat, { exact: false });
-            const count = await byLabel.count();
-            for (let i = count - 1; i >= 0; i -= 1) {
-                const el = byLabel.nth(i);
-                if (await el.isVisible({ timeout: 800 }).catch(() => false)) {
+            const byPlaceholder = page.getByPlaceholder(pat, { exact: false });
+            const phCount = await byPlaceholder.count();
+            for (let i = phCount - 1; i >= 0; i -= 1) {
+                const el = byPlaceholder.nth(i);
+                if (await el.isVisible({ timeout: 250 }).catch(() => false)) {
                     return el;
                 }
             }
@@ -1841,7 +1884,7 @@ async function findBillingControl(page, labelPatterns, role = 'textbox') {
             const count = await byRole.count();
             for (let i = count - 1; i >= 0; i -= 1) {
                 const el = byRole.nth(i);
-                if (await el.isVisible({ timeout: 800 }).catch(() => false)) {
+                if (await el.isVisible({ timeout: 250 }).catch(() => false)) {
                     return el;
                 }
             }
@@ -1849,13 +1892,15 @@ async function findBillingControl(page, labelPatterns, role = 'textbox') {
 
         try {
             const fieldBox = page.locator('div, fieldset, label').filter({ hasText: pat }).last();
-            const nested = fieldBox.locator('input:visible, select:visible, [role="combobox"]:visible, textarea:visible').first();
-            if (await nested.isVisible({ timeout: 800 }).catch(() => false)) {
-                return nested;
-            }
-            const following = fieldBox.locator('xpath=following::input[not(@type="hidden")][1] | following::select[1]');
-            if (await following.first().isVisible({ timeout: 800 }).catch(() => false)) {
-                return following.first();
+            if ((await fieldBox.count()) > 0) {
+                const nested = fieldBox.locator('input:visible, select:visible, [role="combobox"]:visible, textarea:visible').first();
+                if ((await nested.count()) > 0 && await nested.isVisible({ timeout: 250 }).catch(() => false)) {
+                    return nested;
+                }
+                const following = fieldBox.locator('xpath=following::input[not(@type="hidden")][1] | following::select[1]');
+                if ((await following.count()) > 0 && await following.first().isVisible({ timeout: 250 }).catch(() => false)) {
+                    return following.first();
+                }
             }
         } catch (_) { /* next */ }
     }
@@ -1865,7 +1910,7 @@ async function findBillingControl(page, labelPatterns, role = 'textbox') {
         for (const pat of patterns) {
             try {
                 const el = frame.getByLabel(pat, { exact: false }).first();
-                if (await el.isVisible({ timeout: 500 }).catch(() => false)) {
+                if ((await el.count()) > 0 && await el.isVisible({ timeout: 250 }).catch(() => false)) {
                     return el;
                 }
             } catch (_) { /* next */ }
@@ -1935,7 +1980,7 @@ async function selectBillingCountry(page, optionLabels) {
         OPENAI_BILLING_FIELD_SELECTORS.country,
         optionLabels,
         '国家',
-        800
+        0
     );
     if (ok) return true;
 
@@ -1964,7 +2009,7 @@ async function selectBillingState(page, stateFullName, stateRaw) {
         OPENAI_BILLING_FIELD_SELECTORS.state,
         options,
         '州/省',
-        800
+        0
     );
     if (ok) return true;
 
@@ -2590,7 +2635,7 @@ async function fillBillingLine1Strict(page, value) {
         'input.pac-target-input',
         'input[placeholder*="Address line 1" i]'
     ];
-    if (await fillFirstVisibleSelector(page, directSels, value, '街道地址', 3000)) {
+    if (await fillFirstVisibleSelector(page, directSels, value, '街道地址', 0)) {
         await dismissAddressAutocomplete(page);
         return true;
     }

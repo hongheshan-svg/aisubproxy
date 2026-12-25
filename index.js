@@ -349,22 +349,27 @@ async function run() {
         // --- Phase 0: Proxy Connectivity Check ---
         let egressIp = '';
         if (proxyConfig) {
-            console.log('正在检查代理连通性...');
-            try {
-                const probeResponse = await context.request.get("http://api.ipify.org/?format=text", {
-                    timeout: 15000
-                });
-                if (probeResponse.ok()) {
-                    const ip = (await probeResponse.text()).trim();
-                    egressIp = ip;
-                    const ipMasked = String(ip).replace(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/, '***.***.$3.$4');
-                    console.log(`✅ [系统] 代理连接成功! 代理公网 IP: ${ipMasked}`);
-                } else {
-                    throw new Error(`代理响应异常: HTTP ${probeResponse.status()}`);
+            if (proxyGeo && proxyGeo.ip) {
+                egressIp = proxyGeo.ip;
+                console.log(`✅ [系统] 代理连接成功! 代理公网 IP: ${maskIp(proxyGeo.ip)}`);
+            } else {
+                console.log('正在检查代理连通性...');
+                try {
+                    const probeResponse = await context.request.get("http://api.ipify.org/?format=text", {
+                        timeout: 15000
+                    });
+                    if (probeResponse.ok()) {
+                        const ip = (await probeResponse.text()).trim();
+                        egressIp = ip;
+                        const ipMasked = String(ip).replace(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/, '***.***.$3.$4');
+                        console.log(`✅ [系统] 代理连接成功! 代理公网 IP: ${ipMasked}`);
+                    } else {
+                        throw new Error(`代理响应异常: HTTP ${probeResponse.status()}`);
+                    }
+                } catch (proxyError) {
+                    console.log("    [!] 请检查 PROXY 配置是否正确，或者账号余额是否充足。");
+                    throw proxyError;
                 }
-            } catch (proxyError) {
-                console.log("    [!] 请检查 PROXY 配置是否正确，或者账号余额是否充足。");
-                throw proxyError;
             }
         }
 
@@ -455,7 +460,7 @@ async function run() {
 
         // API 与网页升级两条路径共用此关卡，调试和正式任务都必须进入新卡表单。
         await ensureCardPaymentTabSelected(page);
-        await uncheckSavePaymentDetails(page, 1500);
+        await uncheckSavePaymentDetails(page, 600);
         console.log('CARD_ENTRY_READY');
 
         if (debugOnly) {

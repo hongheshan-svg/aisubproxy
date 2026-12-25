@@ -9,10 +9,11 @@ const WebSocket = require('ws');
 const axios = require('axios');
 const store = require('./mysql-store');
 const runtimeLog = require('./runtime-log');
-const { REGION_CONFIG, isSupportedRegion, getPlanTypeLabel } = require('./region-config');
+const { REGION_CONFIG, GEMINI_SUPPORTED_REGIONS, isSupportedRegion, isGeminiSupportedRegion, getPlanTypeLabel } = require('./region-config');
 const taxFreeAddress = require('./tax-free-address');
 const { testProxyUrl, normalizeProxyLines } = require('./proxy-pool');
 const { extractSessionPreview, extractAccessTokenFromRaw, parseSessionJson, extractEmailFromSession } = require('./session-auth');
+const { validateGeminiSessionInput, extractGeminiSessionPreview, extractGeminiEmail } = require('./gemini-session-auth');
 const { notifyTelegramEvent, notifyAdminSecurityEvent, sendTelegramLoginCode, sendTelegramTest, isCardPoolExhaustedIssue } = require('./telegram-notify');
 const adminAuth = require('./admin-auth');
 const { buildAdminLoginUrl, buildAdminPanelUrl } = require('./admin-paths');
@@ -1088,9 +1089,11 @@ function getCheckoutProgress(output, status = 'running') {
         ['正在检查代理连通性', 2],
         ['代理连接成功! 代理公网 IP', 5],
         ['[1] 准备自助充值', 8],
-        ['Session 登录成功', 12],
+        ['[1] 准备 Gemini 自助充值', 8],
+        ['Session 登录成功', 15],
+        ['账号资格预检通过', 25],
         ['正在通过 API 创建 Checkout', 20],
-        ['Checkout 页面已打开', 35],
+        ['Checkout 页面已打开', 40],
         ['CHECKOUT_DEBUG_SUCCESS', 100],
         ['CHECKOUT_URL:', 95],
         ['已打开 ChatGPT 定价页', 15],
@@ -1098,6 +1101,9 @@ function getCheckoutProgress(output, status = 'running') {
         ['[Stripe] Step 6', 60],
         ['[Stripe] Step 9', 80],
         ['[Stripe] Step 10', 90],
+        ['[Gemini/Pay] 开始 Google Pay 卡池支付', 50],
+        ['[Gemini/Pay] Step 9', 80],
+        ['GEMINI_PAYMENT_SUBMITTED', 82],
         ['正在使用 Stripe 信用卡卡池支付流程', 40],
         ['最终校验：支付成功!', 100],
         ['PAYMENT_SUCCESS', 100]
@@ -1652,8 +1658,12 @@ app.post('/api/admin/branding', async (req, res) => {
     } catch (error) { res.status(400).json({ success: false, message: error.message }); }
 });
 
+app.get('/gemini', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'gemini.html'));
+});
+
 app.get('/subscription', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'subscription.html'));
+    res.sendFile(path.join(__dirname, 'public', req.query.platform === 'gemini' ? 'gemini-subscription.html' : 'subscription.html'));
 });
 
 app.get('/api/public/payment-region', async (req, res) => {
@@ -1683,7 +1693,8 @@ app.get('/api/public/runtime', async (req, res) => {
             runtime: {
                 active_foreground_jobs: activeForegroundJobs.size,
                 max_foreground_jobs: Math.max(1, Number(maxConcurrentActivations || 1)),
-                maintenance: Boolean(maintenance.enabled)
+                maintenance: Boolean(maintenance.enabled),
+                gemini: { mode: 'card_pool', regions: GEMINI_SUPPORTED_REGIONS, pro: true, ultra: true, ultra_5x: true, ultra_20x: true }
             }
         });
     } catch (error) {
@@ -1941,6 +1952,7 @@ app.get('/api/admin/data', async (req, res) => {
         const data = await store.getAdminData();
         const system = await getSystemMetrics();
         data.runtime = {
+            gemini: { mode: 'card_pool', regions: GEMINI_SUPPORTED_REGIONS, pro: true, ultra: true, ultra_5x: true, ultra_20x: true },
             active_activation_jobs: getTotalActiveJobs(),
             active_foreground_jobs: activeForegroundJobs.size,
             system,
@@ -2633,13 +2645,24 @@ app.get('/api/admin/checkout/plans', async (req, res) => {
         const config = REGION_CONFIG[regionCode] || REGION_CONFIG.PH;
         res.json({
             success: true,
-            plans: store.PLAN_NAME_MAP,
+            plans: {
+                ...store.PLAN_NAME_MAP,
+                gemini_ai_pro: 'google_ai_pro',
+                gemini_ultra_5x: 'google_ai_ultra_5x',
+                gemini_ultra_20x: 'google_ai_ultra_20x',
+                gemini_ai_ultra: 'google_ai_ultra'
+            },
             resolved: {
                 plus: store.resolvePlanName('plus'),
                 pro_5x: store.resolvePlanName('pro_5x'),
                 pro_20x: store.resolvePlanName('pro_20x'),
-                pro_500: store.resolvePlanName('pro_500')
+                pro_500: store.resolvePlanName('pro_500'),
+                gemini_ai_pro: 'google_ai_pro',
+                gemini_ultra_5x: 'google_ai_ultra_5x',
+                gemini_ultra_20x: 'google_ai_ultra_20x',
+                gemini_ai_ultra: 'google_ai_ultra'
             },
+            gemini_regions: GEMINI_SUPPORTED_REGIONS,
             region: regionCode,
             currency: config.currency,
             label: config.label
@@ -2660,31 +2683,49 @@ app.post('/api/admin/checkout/generate', async (req, res) => {
             return res.status(400).json({ success: false, error: '请提供 Session JSON' });
         }
 
-        const sessionJson = parseSessionJson(rawSession);
-        const token = normalizeSessionToken(rawSession);
-        if (!token) {
-            return res.status(400).json({ success: false, error: 'Session 无效，无法提取 accessToken' });
-        }
-        const tokenCheck = validateAccessToken(token);
-        if (!tokenCheck.valid) {
-            return res.status(400).json({ success: false, error: tokenCheck.message });
-        }
-
         const planType = String(body.plan_type || 'plus').trim();
+        const isGemini = plans.isGeminiPlan(planType);
         const planNameOverride = body.plan_name ? String(body.plan_name).trim() : '';
         const resolvedPlanName = plans.resolveCheckoutPlan(planType, planNameOverride);
-        const regionCode = String(body.country || body.region || await store.getPaymentRegion()).toUpperCase();
-        if (!isSupportedRegion(regionCode)) {
-            return res.status(400).json({ success: false, error: `不支持的地区: ${regionCode}` });
+        const defaultRegion = isGemini ? plans.resolveGeminiPlan(planType).defaultRegion : await store.getPaymentRegion();
+        const regionCode = String(body.country || body.region || defaultRegion).toUpperCase();
+        if (isGemini ? !isGeminiSupportedRegion(regionCode) : !isSupportedRegion(regionCode)) {
+            return res.status(400).json({
+                success: false,
+                error: isGemini
+                    ? `Gemini 仅支持地区: ${GEMINI_SUPPORTED_REGIONS.join(' / ')}（收到: ${regionCode}）`
+                    : `不支持的地区: ${regionCode}`
+            });
         }
 
-        const storedSession = buildStoredSessionPayload(rawSession, sessionJson, token);
-        const email = extractEmailFromSession(sessionJson);
+        let storedSession = rawSession;
+        let token = '';
+        let email = '';
+        if (isGemini) {
+            const gemCheck = validateGeminiSessionInput(rawSession);
+            if (!gemCheck.valid) {
+                return res.status(400).json({ success: false, error: gemCheck.message });
+            }
+            email = gemCheck.email || extractGeminiEmail(rawSession);
+        } else {
+            const sessionJson = parseSessionJson(rawSession);
+            token = normalizeSessionToken(rawSession);
+            if (!token) {
+                return res.status(400).json({ success: false, error: 'Session 无效，无法提取 accessToken' });
+            }
+            const tokenCheck = validateAccessToken(token);
+            if (!tokenCheck.valid) {
+                return res.status(400).json({ success: false, error: tokenCheck.message });
+            }
+            storedSession = buildStoredSessionPayload(rawSession, sessionJson, token);
+            email = extractEmailFromSession(sessionJson);
+        }
+
         if (updater.gate) return res.status(503).json({ success: false, message: '系统正在切换版本，请稍后再试' });
         admissionKey = `checkout-admission-${crypto.randomUUID()}`;
         reserveForegroundSlot(admissionKey);
         const task = await store.createTaskLog({
-            tokenPreview: extractSessionPreview(storedSession),
+            tokenPreview: isGemini ? extractGeminiSessionPreview(storedSession) : extractSessionPreview(storedSession),
             sessionPayload: storedSession,
             cdkCode: '[checkout-debug]',
             phone: null,
@@ -2695,20 +2736,24 @@ app.post('/api/admin/checkout/generate', async (req, res) => {
 
         await store.updateTaskLog(task.jobKey, {
             status: 'running',
-            message: `支付链接调试：${planType} / ${regionCode}`,
+            message: `${isGemini ? 'Gemini 调试' : '支付链接调试'}：${planType} / ${regionCode}`,
             progress: 5
         });
 
-        logTask(task.jobKey, `支付链接调试任务已创建 plan=${planType} plan_name=${resolvedPlanName} region=${regionCode} email=${email || '-'}`);
-        spawnCheckoutDebugWorker({
-            task,
-            token,
-            sessionRaw: storedSession,
-            planType,
-            region: regionCode,
-            planNameOverride: resolvedPlanName,
-            email
-        });
+        logTask(task.jobKey, `${isGemini ? 'Gemini' : 'ChatGPT'} 支付调试任务已创建 plan=${planType} plan_name=${resolvedPlanName} region=${regionCode} email=${email || '-'}`);
+        if (isGemini) {
+            spawnGeminiDebugWorker({ task, sessionRaw: storedSession, planType, region: regionCode, email });
+        } else {
+            spawnCheckoutDebugWorker({
+                task,
+                token,
+                sessionRaw: storedSession,
+                planType,
+                region: regionCode,
+                planNameOverride: resolvedPlanName,
+                email
+            });
+        }
 
         return res.json({
             success: true,
@@ -3034,12 +3079,20 @@ app.get('/api/admin/cdks', requireSecondaryAuth, async (req, res) => {
     }
 });
 
+async function validateIssuablePlan(planType) {
+    if (plans.isGeminiPlan(planType)) {
+        plans.resolveGeminiPlan(planType);
+        return;
+    }
+    await plans.resolvePaymentPlan(gptApi, planType, planType === 'pro_500' ? await store.getGptApiConfig() : null);
+}
+
 app.post('/api/admin/cdks/generate', requireSecondaryAuth, async (req, res) => {
     try {
         await ensureStoreReady();
         const count = req.body?.count;
         const planType = req.body?.plan_type || 'plus';
-        await plans.resolvePaymentPlan(gptApi, planType, planType === 'pro_500' ? await store.getGptApiConfig() : null);
+        await validateIssuablePlan(planType);
         const newCdks = createCdks(count);
         const result = await store.insertCdks(newCdks, { type: '自助', plan_type: planType });
         res.json({
@@ -3063,7 +3116,7 @@ app.post('/api/admin/cdks/import', requireSecondaryAuth, async (req, res) => {
     try {
         await ensureStoreReady();
         const planType = req.body?.plan_type || 'plus';
-        await plans.resolvePaymentPlan(gptApi, planType, planType === 'pro_500' ? await store.getGptApiConfig() : null);
+        await validateIssuablePlan(planType);
         const summary = await store.insertCdks(cdks, { plan_type: planType });
         res.json({
             success: true,
@@ -3103,7 +3156,7 @@ app.delete('/api/admin/cdks/:cdk', requireSecondaryAuth, async (req, res) => {
 app.get('/api/admin/billing', async (req, res) => {
     try {
         await ensureStoreReady();
-        const filters = {};
+        const filters = { platform: req.query.platform === 'gemini' ? 'gemini' : 'chatgpt' };
         if (req.query.start_date) filters.startDate = req.query.start_date;
         if (req.query.end_date) filters.endDate = req.query.end_date;
         if (req.query.card_last4) filters.cardLast4 = req.query.card_last4;
@@ -3120,7 +3173,7 @@ app.get('/api/admin/billing', async (req, res) => {
 app.get('/api/admin/billing/export', async (req, res) => {
     try {
         await ensureStoreReady();
-        const filters = {};
+        const filters = { platform: req.query.platform === 'gemini' ? 'gemini' : 'chatgpt' };
         if (req.query.start_date) filters.startDate = req.query.start_date;
         if (req.query.end_date) filters.endDate = req.query.end_date;
         if (req.query.card_last4) filters.cardLast4 = req.query.card_last4;
@@ -3315,6 +3368,254 @@ function spawnCheckoutDebugWorker({ task, token, sessionRaw, planType, region, p
                 message: error.message,
                 progress: 0
             });
+        }
+    })();
+}
+
+function spawnGeminiDebugWorker({ task, sessionRaw, planType, region, email }) {
+    (async () => {
+        const workerScript = path.join(__dirname, 'gemini-worker.js');
+        try {
+            const targetRegion = isGeminiSupportedRegion(region)
+                ? String(region).toUpperCase()
+                : plans.resolveGeminiPlan(planType).defaultRegion;
+            const proxy = await store.getActiveProxy(targetRegion);
+            logTask(task.jobKey, `Gemini 调试按地区 ${targetRegion} 选择代理 proxy=${proxy ? 'yes' : 'no'}`);
+            const runtimeEnv = {
+                ...process.env,
+                CHECKOUT_DEBUG_ONLY: '1',
+                JOB_KEY: task.jobKey,
+                GEMINI_SESSION_RAW: sessionRaw,
+                CDK_PLAN_TYPE: planType,
+                PAYMENT_REGION_OVERRIDE: targetRegion,
+                CDK_CODE: '',
+                ACTIVATION_EMAIL: email || '',
+                PROXY: proxy || ''
+            };
+
+            const run = await spawnWorkerWithBrowser({
+                jobKey: task.jobKey,
+                runtimeEnv,
+                runScript: (workerEnv) => runCheckoutScript(task.jobKey, workerScript, workerEnv, 1, async (progress) => {
+                    if (progress > 0) {
+                        await store.updateTaskLog(task.jobKey, {
+                            status: 'running',
+                            message: 'Gemini 浏览器调试进行中...',
+                            progress: Math.min(progress, 99)
+                        });
+                    }
+                })
+            });
+
+            const analysis = analyzeCheckoutDebugOutput(run.output, run.timedOut);
+            const checkoutUrl = analysis.checkoutUrl || extractCheckoutUrlFromOutput(run.output);
+            const media = extractTaskMediaFromOutput(run.output);
+            const finalStatus = analysis.status || 'failed';
+            const finalProgress = finalStatus === 'success' ? 100 : Math.min(getCheckoutProgress(run.output, finalStatus), 99);
+            const finalMessage = finalStatus === 'success'
+                ? `Gemini 结算页就绪 (${targetRegion})${checkoutUrl ? ` · ${checkoutUrl.slice(0, 80)}` : ''}`
+                : (analysis.message || 'Gemini 调试失败');
+
+            await store.updateTaskLog(task.jobKey, {
+                status: finalStatus,
+                message: finalMessage,
+                rawOutput: run.output,
+                progress: finalProgress,
+                failureScreenshots: [...media.screenshots, ...media.videos]
+            });
+
+            logTask(task.jobKey, `Gemini 调试结束 status=${finalStatus} screenshots=${media.screenshots.length}`);
+        } catch (error) {
+            console.error(`[Gemini Debug] ${task.jobKey}:`, error);
+            logTask(task.jobKey, `Gemini 调试异常: ${error.message}`, 'error');
+            await store.updateTaskLog(task.jobKey, {
+                status: 'failed',
+                message: error.message,
+                progress: 0
+            });
+        }
+    })();
+}
+
+function evaluateGeminiRunOutcome(run) {
+    const rawOutput = String(run?.output || '');
+    const paymentSubmitted = rawOutput.includes('GEMINI_PAYMENT_SUBMITTED');
+    let finalStatus = run?.analysis?.status || 'failed';
+    let finalMessage = run?.analysis?.message || 'Gemini 开通未完成';
+    let shouldRollbackCdk = true;
+    let renewalCancelFailedDetail = null;
+
+    if (finalStatus === 'manual' && !paymentSubmitted) {
+        finalStatus = 'failed';
+    }
+
+    if (finalStatus === 'success') {
+        shouldRollbackCdk = false;
+        if (rawOutput.includes('AUTO_RENEWAL_CANCELLED')) {
+            finalMessage = `${finalMessage}；已关闭自动续费`.slice(0, 255);
+        } else {
+            const cancelFailMatch = rawOutput.match(/AUTO_RENEWAL_CANCEL_FAILED:\s*(.+)/);
+            renewalCancelFailedDetail = cancelFailMatch ? cancelFailMatch[1].trim() : '未能确认关闭自动续费';
+            finalMessage = `${finalMessage}；自动续费未能关闭，请手动取消`.slice(0, 255);
+        }
+    } else if (finalStatus === 'manual' && paymentSubmitted) {
+        shouldRollbackCdk = false;
+    }
+
+    return {
+        finalStatus,
+        finalMessage,
+        shouldRollbackCdk,
+        paymentSubmitted,
+        renewalCancelFailedDetail
+    };
+}
+
+function spawnGeminiActivationWorker({ task, sessionRaw, cdk, cdkDetails, region, clientIp }) {
+    return (async () => {
+        const workerScript = path.join(__dirname, 'gemini-worker.js');
+        let shouldRollbackCdk = true;
+        let lastProgress = 0;
+        const planType = cdkDetails?.plan_type || plans.GEMINI_AI_PRO;
+        const planCfg = plans.resolveGeminiPlan(planType);
+        const targetRegion = isGeminiSupportedRegion(region) ? String(region).toUpperCase() : planCfg.defaultRegion;
+        const accountEmail = extractGeminiEmail(sessionRaw) || task.tokenPreview || '';
+
+        try {
+            const proxy = await store.getActiveProxy(targetRegion);
+            logTask(task.jobKey, `Gemini 开通启动 plan=${planType} region=${targetRegion} proxy=${proxy ? 'yes' : 'no'}`);
+            broadcastToTask(task.jobKey, {
+                type: 'progress',
+                jobKey: task.jobKey,
+                progress: 5,
+                status: 'running',
+                message: `正在准备 ${planCfg.label}（${targetRegion}）...`,
+                cdkCode: cdk
+            });
+
+            const runtimeEnv = {
+                ...process.env,
+                JOB_KEY: task.jobKey,
+                GEMINI_SESSION_RAW: sessionRaw,
+                CDK_CODE: cdk,
+                CDK_PLAN_TYPE: planType,
+                PAYMENT_REGION_OVERRIDE: targetRegion,
+                PROXY: proxy || ''
+            };
+
+            const run = await spawnWorkerWithBrowser({
+                jobKey: task.jobKey,
+                runtimeEnv,
+                runScript: (workerEnv) => runCheckoutScript(task.jobKey, workerScript, workerEnv, 1, async (progress, liveOutput) => {
+                    if (progress > 0) {
+                        const runningProgress = normalizeTaskProgress(progress, 'running', lastProgress);
+                        lastProgress = runningProgress;
+                        const media = liveOutput ? extractTaskMediaFromOutput(liveOutput) : { screenshots: [], videos: [] };
+                        const updatePayload = {
+                            status: 'running',
+                            message: '正在处理 Gemini 订阅...',
+                            rawOutput: null,
+                            cdkCode: cdk,
+                            progress: runningProgress
+                        };
+                        if (media.screenshots.length || media.videos.length) {
+                            updatePayload.failureScreenshots = [...media.screenshots, ...media.videos];
+                        }
+                        await store.updateTaskLog(task.jobKey, updatePayload);
+                        broadcastToTask(task.jobKey, {
+                            type: 'progress',
+                            jobKey: task.jobKey,
+                            progress: runningProgress,
+                            status: 'running',
+                            message: '正在处理 Gemini 订阅...',
+                            cdkCode: cdk
+                        });
+                    }
+                })
+            });
+
+            const evaluated = evaluateGeminiRunOutcome(run);
+            const { finalStatus, finalMessage, renewalCancelFailedDetail } = evaluated;
+            shouldRollbackCdk = evaluated.shouldRollbackCdk;
+            if (finalStatus === 'success') {
+                await store.resetCdkFailure(cdk);
+                if (clientIp) await store.resetActivationAttemptFailure('ip', clientIp);
+            }
+            const finalProgress = normalizeTaskProgress(finalStatus === 'success' ? 100 : lastProgress, finalStatus, lastProgress);
+            const media = extractTaskMediaFromOutput(run.output);
+
+            await store.updateTaskLog(task.jobKey, {
+                status: finalStatus,
+                message: finalMessage,
+                rawOutput: run.output,
+                cdkCode: cdk,
+                progress: finalProgress,
+                failureScreenshots: [...media.screenshots, ...media.videos]
+            });
+            broadcastToTask(task.jobKey, {
+                type: 'status',
+                jobKey: task.jobKey,
+                status: finalStatus,
+                message: finalMessage,
+                cdkCode: cdk,
+                progress: finalProgress
+            });
+            fireTelegramNotification(finalStatus === 'success' ? 'success' : 'failure', {
+                platform: 'Gemini',
+                email: accountEmail,
+                cdk,
+                jobKey: task.jobKey,
+                message: finalMessage
+            });
+            if (finalStatus === 'success' && renewalCancelFailedDetail) {
+                fireTelegramNotification('renewal_cancel_failed', {
+                    platform: 'Gemini',
+                    email: accountEmail,
+                    cdk,
+                    jobKey: task.jobKey,
+                    message: `${renewalCancelFailedDetail}。请在 Google One 设置页手动取消续费，否则下期会继续扣款`
+                });
+            }
+        } catch (bgError) {
+            console.error(`[Gemini Worker Error] ${task.jobKey}:`, bgError);
+            logTask(task.jobKey, `Gemini 任务异常: ${bgError.message}`, 'error');
+            const status = shouldRollbackCdk ? 'failed' : 'success';
+            const message = shouldRollbackCdk ? bgError.message : '开通成功，后续记录同步异常，请联系管理员核对';
+            await store.updateTaskLog(task.jobKey, {
+                status,
+                message,
+                rawOutput: bgError.message,
+                cdkCode: cdk,
+                progress: normalizeTaskProgress(lastProgress, status, lastProgress)
+            });
+            broadcastToTask(task.jobKey, {
+                type: 'status',
+                jobKey: task.jobKey,
+                status,
+                message,
+                cdkCode: cdk,
+                progress: normalizeTaskProgress(lastProgress, status, lastProgress)
+            });
+            fireTelegramNotification(status === 'success' ? 'success' : 'failure', {
+                platform: 'Gemini',
+                email: accountEmail,
+                cdk,
+                jobKey: task.jobKey,
+                message
+            });
+        } finally {
+            if (shouldRollbackCdk) {
+                await store.markCdkUnused(cdk).catch((error) => {
+                    console.error(`[Gemini CDK rollback] ${task.jobKey}:`, error);
+                });
+            }
+            releaseForegroundSlot(task.jobKey);
+            if (getTotalActiveJobs() === 0) {
+                const maintenanceModeState = await store.getMaintenanceModeState();
+                if (maintenanceModeState.enabled && maintenanceModeState.drain) {
+                    await store.setMaintenanceModeState(true, false);
+                }
+            }
         }
     })();
 }
@@ -3881,20 +4182,14 @@ async function handleActivationRequest(req, res) {
     const inputSession = req.body?.session || req.body?.token || '';
     const rawSession = typeof inputSession === 'object' && inputSession !== null
         ? JSON.stringify(inputSession) : String(inputSession).trim();
-    const sessionJson = parseSessionJson(rawSession);
-    const token = normalizeSessionToken(rawSession);
     const cdk = String(req.body?.cdk || '').trim();
     const clientIp = getClientIp(req);
-    console.log(`[Activation] 收到开通请求 path=${req.path} cdk=${cdk} session_json=${Boolean(sessionJson)} token_len=${token.length}`);
-    if (!token) {
-        return res.status(400).json({ success: false, message: '缺少 Session JSON 或 AccessToken' });
+    console.log(`[Activation] 收到开通请求 path=${req.path} cdk=${cdk} session_len=${rawSession.length}`);
+    if (!rawSession) {
+        return res.status(400).json({ success: false, message: '缺少 Session JSON 或 Cookies 凭证' });
     }
     if (!cdk) {
         return res.status(400).json({ success: false, message: '缺少 CDK' });
-    }
-    const tokenCheck = validateAccessToken(token);
-    if (!tokenCheck.valid) {
-        return res.status(400).json({ success: false, message: tokenCheck.message });
     }
 
     try {
@@ -3933,6 +4228,93 @@ async function handleActivationRequest(req, res) {
                     message: `当前 IP 连续无资格尝试过多，请冷静 ${ipCooldownMinutes} 分钟后再试`
                 });
             }
+        }
+
+        // Gemini 卡池直付路径（PH / ID / US，支持 Google AI Pro / Google AI Ultra 5x / 20x）
+        if (plans.isGeminiPlan(cdkDetails.plan_type)) {
+            const gemCheck = validateGeminiSessionInput(rawSession);
+            if (!gemCheck.valid) {
+                return res.status(400).json({ success: false, message: gemCheck.message });
+            }
+            const gemPlan = plans.resolveGeminiPlan(cdkDetails.plan_type);
+            const requestedRegion = String(req.body?.region || '').trim().toUpperCase();
+            if (requestedRegion && !isGeminiSupportedRegion(requestedRegion)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Gemini 仅支持地区: ${GEMINI_SUPPORTED_REGIONS.join(' / ')}`
+                });
+            }
+            const targetRegion = requestedRegion || gemPlan.defaultRegion;
+            const hasCard = await store.hasAvailableCard();
+            if (!hasCard) {
+                fireTelegramNotification('card_pool_empty', {
+                    platform: 'Gemini',
+                    email: gemCheck.email || '',
+                    cdk,
+                    message: '银行卡池暂无可用卡片，Gemini 任务未启动'
+                });
+                return res.status(503).json({
+                    success: false,
+                    message: '银行卡池暂无可用卡片，请先在后台「银行卡池」导入银行卡后再试'
+                });
+            }
+
+            const maxConcurrentActivations = await store.getMaxConcurrentActivations();
+            if (updater.gate) return res.status(503).json({ success: false, message: '系统正在更新，请稍后再试' });
+            if (activeForegroundJobs.size >= maxConcurrentActivations) {
+                return res.status(429).json({ success: false, message: '当前任务已满，请稍后再试；已提交的任务可在查询状态中恢复' });
+            }
+            admissionKey = `admission-${crypto.randomUUID()}`;
+            reserveForegroundSlot(admissionKey);
+            const task = await store.createActivationTask({
+                platform: 'gemini',
+                tokenPreview: extractGeminiSessionPreview(rawSession),
+                sessionPayload: rawSession,
+                cdkCode: cdk,
+                phone: null,
+                cardLast4: null,
+                status: 'running',
+                progress: 3
+            });
+            if (!task) {
+                return res.status(403).json({ success: false, message: 'CDK 不可用或已使用，请查询状态' });
+            }
+            if (task.existing) {
+                return res.json({ success: true, jobKey: task.jobKey, message: '已恢复现有任务' });
+            }
+
+            logTask(task.jobKey, `Gemini 任务已创建，CDK=${cdk} plan=${cdkDetails.plan_type} region=${targetRegion}`);
+            reserveForegroundSlot(task.jobKey);
+            releaseForegroundSlot(admissionKey);
+            admissionKey = null;
+
+            spawnGeminiActivationWorker({
+                task,
+                sessionRaw: rawSession,
+                cdk,
+                cdkDetails,
+                region: targetRegion,
+                clientIp
+            }).catch((error) => {
+                console.error(`[Gemini Activation Worker] ${task.jobKey}:`, error);
+            });
+
+            return res.json({
+                success: true,
+                jobKey: task.jobKey,
+                region: targetRegion,
+                message: 'Gemini 开通任务已启动，正在处理中...'
+            });
+        }
+
+        const sessionJson = parseSessionJson(rawSession);
+        const token = normalizeSessionToken(rawSession);
+        if (!token) {
+            return res.status(400).json({ success: false, message: '缺少 Session JSON 或 AccessToken' });
+        }
+        const tokenCheck = validateAccessToken(token);
+        if (!tokenCheck.valid) {
+            return res.status(400).json({ success: false, message: tokenCheck.message });
         }
 
         // 判断是否走第三方代充 API 模式（后台「系统配置」开启后生效）
@@ -4059,12 +4441,17 @@ app.post('/api/verify-cdk', cdkRateLimiter, async (req, res) => {
                     }
                 }
             }
+            const isGemini = plans.isGeminiPlan(cdkData.plan_type);
             return res.json({
                 success: true,
                 data: {
                     type: cdkData.type || '自助',
                     plan_type: cdkData.plan_type || 'plus',
-                    plan_label: getPlanTypeLabel(cdkData.plan_type || 'plus')
+                    plan_label: getPlanTypeLabel(cdkData.plan_type || 'plus'),
+                    ...(isGemini ? {
+                        regions: GEMINI_SUPPORTED_REGIONS,
+                        default_region: plans.resolveGeminiPlan(cdkData.plan_type).defaultRegion
+                    } : {})
                 }
             });
         }
@@ -4098,6 +4485,8 @@ app.get('/api/cdk/query', cdkRateLimiter, async (req, res) => {
             success: true,
             data: {
                 status: cdkStatus,
+                plan_type: cdkData.plan_type || 'plus',
+                plan_label: getPlanTypeLabel(cdkData.plan_type || 'plus'),
                 type: cdkData.type || '自助',
                 createdAt: cdkData.created_at,
                 jobKey: latestTask?.job_key || null,
@@ -4219,7 +4608,7 @@ async function start() {
     });
 }
 
-module.exports = { app, handleActivationRequest, runGptApiWorker, spawnActivationWorker, activeForegroundJobs, updater };
+module.exports = { app, handleActivationRequest, runGptApiWorker, spawnActivationWorker, spawnGeminiActivationWorker, spawnGeminiDebugWorker, evaluateGeminiRunOutcome, activeForegroundJobs, updater };
 
 if (require.main !== module) {
     // Imported by checks without starting database migrations or a listener.

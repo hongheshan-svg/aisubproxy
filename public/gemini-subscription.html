@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-brand-title="订阅与发票">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>订阅与发票 | GW-LINK</title>
+    <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace.css">
+    <script defer src="/branding.js"></script><script defer src="/client.js"></script>
+</head>
+<body class="recharge-page subscription-page">
+<div class="page-shell">
+    <header class="site-hero compact-hero">
+        <a class="subscription-brand" href="/"><span data-brand-logo data-brand-size="56">GW</span><span data-brand-name>GW-LINK</span></a>
+        <a href="/gemini.html" class="back-home-link">返回 Gemini 兑换</a><h1>订阅与发票</h1>
+        <nav class="platform-nav" aria-label="账单平台">
+            <a href="/subscription"><strong>ChatGPT</strong></a>
+            <a href="/subscription?platform=gemini" aria-current="page"><strong>Gemini</strong></a>
+        </nav>
+    </header>
+    <main class="recharge-card">
+        <form id="subLookup" class="input-group">
+            <label for="code">用本站 Gemini 兑换码查询订单与开通状态</label>
+            <input id="code" maxlength="32" required autocomplete="off" placeholder="输入 Google AI Pro / Ultra 5x / Ultra 20x 兑换码">
+            <button class="btn-primary">查询 Gemini 订单状态</button>
+        </form>
+        <p id="answer" role="status" style="white-space:pre-line"></p>
+        <h2>订阅管理与付款收据</h2>
+        <p>开通完成后系统会自动尝试关闭下期续费；您也可随时在 Google Play 订阅页或 Google One 设置页确认订阅状态与收据。</p>
+        <div class="subscription-actions">
+            <a class="action-link-btn" href="https://play.google.com/store/account/subscriptions" target="_blank" rel="noopener noreferrer">管理 Google Play 订阅 ↗</a>
+            <a class="action-link-btn" href="https://one.google.com/settings" target="_blank" rel="noopener noreferrer">管理 Google One 订阅 ↗</a>
+            <a class="action-link-btn" href="https://payments.google.com/" target="_blank" rel="noopener noreferrer">打开 Google 付款中心 ↗</a>
+        </div>
+    </main>
+</div>
+<script defer src="/gemini-subscription.js"></script>
+</body></html>

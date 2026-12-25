@@ -58,3 +58,18 @@ it.each([
 it('uses the supplied local Pro 500 identifier without depending on a provider', async () => {
     expect(await plans.resolvePaymentPlan({}, 'pro_500', { enabled: false })).toEqual({ planName: 'chatgptpromax', apiPlanKey: '' });
 });
+
+it('keeps Gemini codes separate from ChatGPT checkout and exports Gemini billing records', async () => {
+    await store.insertCdks(['GW-gem-fixture'], { plan_type: plans.GEMINI_AI_PRO });
+    expect(query.mock.calls[0][1][0][0][3]).toBe('gemini_ai_pro');
+    expect(() => plans.resolveCheckoutPlan(plans.GEMINI_AI_PRO, 'chatgptplusplan')).toThrow('google_ai_pro');
+    expect(await plans.resolvePaymentPlan({}, plans.GEMINI_ULTRA_5X, { enabled: true, api_key: 'k' }))
+        .toMatchObject({ platform: 'gemini', planType: 'gemini_ultra_5x', planName: 'google_ai_ultra_5x' });
+
+    query.mockResolvedValueOnce([[{ payment_time: '2030-01-01T00:00:00Z', card_last4: '7162',
+        amount: 99.99, currency: 'USD', plan_type: 'gemini_ultra_5x', status: 'success', cdk_code: 'GW-GEM-1' }]]);
+    const csv = await store.exportBillingRecordsCSV({ platform: 'gemini', planType: 'gemini_ultra_5x' });
+    expect(csv).toContain('7162');
+    expect(csv).toContain('99.99');
+    expect(query.mock.calls[1][0]).toContain("plan_type LIKE 'gemini_%'");
+});

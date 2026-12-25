@@ -17,30 +17,52 @@
             <a class="brand" href="/"><span class="brand-mark" data-brand-logo data-brand-size="36">GW</span><span><span data-brand-name>GW-LINK</span> <b>订阅中心</b></span></a>
             <a class="utility-link" href="/subscription">订阅与发票 <span aria-hidden="true">↗</span></a>
         </nav>
+        <nav class="platform-nav" aria-label="订阅平台">
+            <a href="/" aria-current="page"><strong>ChatGPT</strong><span>Plus · Pro 100 / 200 / 500</span></a>
+            <a href="/gemini.html"><strong>Gemini</strong><span>AI Pro · Ultra 5x / 20x</span></a>
+        </nav>
         <div class="workspace-layout">
         <section class="workspace-intro" aria-labelledby="introTitle">
             <header class="site-hero">
-                <p class="intro-caption">ChatGPT 自助订阅服务</p>
+                <p class="intro-caption">自助订阅服务</p>
                 <h1 id="introTitle">开通订阅，<br>从这里开始。</h1>
-                <p class="hero-subtitle">准备好兑换码与账号 Session，<br class="desktop-break">按步骤完成开通，随时查看处理进度。</p>
+                <p class="hero-subtitle">输入 ChatGPT 或 Gemini 兑换码，系统会识别套餐并打开对应的兑换流程。</p>
             </header>
-            <section class="plan-showcase" aria-label="ChatGPT 套餐">
-                <article class="plan-card"><div class="plan-card-head"><h3>Plus</h3><span class="plan-tag">日常使用</span></div><p>ChatGPT Plus 订阅</p></article>
-                <article class="plan-card"><div class="plan-card-head"><h3>Pro 100</h3><span class="plan-tag">进阶用量</span></div><p>ChatGPT Pro 100 订阅</p></article>
-                <article class="plan-card"><div class="plan-card-head"><h3>Pro 200</h3><span class="plan-tag">更高用量</span></div><p>ChatGPT Pro 200 订阅</p></article>
-                <article class="plan-card"><div class="plan-card-head"><h3>Pro 500</h3><span class="plan-tag">最高用量</span></div><p>ChatGPT Pro 500 订阅</p></article>
+            <section class="plan-showcase" aria-label="支持的订阅套餐">
+                <article class="plan-card"><div class="plan-card-head"><h3>Plus</h3><span class="plan-tag">ChatGPT</span></div><p>ChatGPT Plus 日常订阅</p></article>
+                <article class="plan-card"><div class="plan-card-head"><h3>Pro 100</h3><span class="plan-tag">ChatGPT</span></div><p>ChatGPT Pro 100 进阶用量</p></article>
+                <article class="plan-card"><div class="plan-card-head"><h3>Pro 200</h3><span class="plan-tag">ChatGPT</span></div><p>ChatGPT Pro 200 更高用量</p></article>
+                <article class="plan-card"><div class="plan-card-head"><h3>Pro 500</h3><span class="plan-tag">ChatGPT</span></div><p>ChatGPT Pro 500 最高用量</p></article>
+                <article class="plan-card"><div class="plan-card-head"><h3>Google AI Pro</h3><span class="plan-tag">Gemini</span></div><p>Gemini 进阶用量 + Google One 云盘</p></article>
+                <article class="plan-card"><div class="plan-card-head"><h3>Google AI Ultra 5x</h3><span class="plan-tag">Gemini</span></div><p>5x 旗舰用量 + 20 TB 云盘</p></article>
+                <article class="plan-card"><div class="plan-card-head"><h3>Google AI Ultra 20x</h3><span class="plan-tag">Gemini</span></div><p>20x 顶配用量 + 30 TB 云盘</p></article>
             </section>
-            <p class="plan-footnote">开通套餐以兑换码为准。</p>
+            <p class="plan-footnote">开通套餐以兑换码为准；输入 Gemini 兑换码会自动跳转至 Gemini 兑换流程，开通后自动关闭下期续费。</p>
             <aside id="publicRuntimeCard" class="public-runtime-panel">
                 <div class="public-runtime-layout">
-                    <div class="runtime-heading"><span class="service-dot" aria-hidden="true"></span><span class="public-runtime-title">服务状态</span><span id="publicForegroundSlots" class="public-runtime-value">—</span></div>
+                    <div class="runtime-heading"><span class="service-dot" aria-hidden="true"></span><span class="public-runtime-title">ChatGPT 开通服务</span><span id="publicForegroundSlots" class="public-runtime-value">—</span></div>
                     <div id="publicForegroundSlotsMeta" class="public-runtime-meta">正在连接服务…</div>
                     <div id="publicForegroundSlotGrid" class="public-slot-grid"></div>
                 </div>
+                <p id="geminiAvailability" class="public-runtime-meta">正在查询 Gemini 服务…</p>
             </aside>
+            <details class="faq-panel" open>
+                <summary>如何开通 Gemini（获取 Google Cookies，无需密码）？</summary>
+                <p>1. 先在浏览器安装 <strong>Cookie-Editor</strong> 扩展（点击下方 Chrome / Edge 商店链接直达）。</p>
+                <p>2. 登录要开通的 Google 账号，打开 <strong>one.google.com/settings</strong> 确认已登录且未订阅（建议顺手访问一次 <strong>pay.google.com</strong> 降低二次验密概率）。</p>
+                <p>3. 点击浏览器右上角 Cookie-Editor 图标 → 选择 <strong>Export → Export as JSON</strong> 复制全部 Cookies，前往 Gemini 兑换页（或直接在本页输入 Gemini 兑换码自动跳转）粘贴提交即可。</p>
+                <p>4. 系统仅使用卡池新卡扣款，<strong>绝不扣您账号原绑定的个人银行卡</strong>；资格预检或金额风控未通过会自动退回兑换码，开通成功后自动关闭下期续费。</p>
+                <div class="session-entry">
+                    <a href="https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm" target="_blank" rel="noopener noreferrer">安装 Cookie-Editor (Chrome) ↗</a>
+                    <a href="https://microsoftedge.microsoft.com/addons/detail/cookie-editor/hiahcpjfbpfhljafmjblmjlhpcfephhd" target="_blank" rel="noopener noreferrer">安装 Cookie-Editor (Edge) ↗</a>
+                    <a href="https://one.google.com/settings" target="_blank" rel="noopener noreferrer">打开 Google One ↗</a>
+                    <a href="/gemini.html">前往 Gemini 兑换页 →</a>
+                </div>
+            </details>
             <details class="faq-panel">
-                <summary>Session 是什么？如何使用？</summary>
+                <summary>如何获取 ChatGPT Session？</summary>
                 <p>先登录要开通的 ChatGPT 账号，点击「获取 Session」，复制页面中的完整 JSON。Session 包含账号访问凭证，请仅在可信服务中使用。</p>
+                <div class="session-entry"><a href="https://chatgpt.com/api/auth/session" target="_blank" rel="noopener noreferrer">获取 ChatGPT Session ↗</a></div>
             </details>
             <details class="faq-panel">
                 <summary>提交后可以关闭页面吗？</summary>
@@ -75,11 +97,6 @@
                 <p>每个兑换码用于一次订阅开通。提交前请确认账号，处理期间无需重复提交。</p>
             </div>
 
-            <div class="session-entry">
-                <a href="https://chatgpt.com/api/auth/session" target="_blank" rel="noopener noreferrer">获取 Session <span aria-hidden="true">↗</span></a>
-                <span>先登录 ChatGPT，再复制完整 JSON</span>
-            </div>
-
             <nav class="tab-nav" aria-label="兑换与查询">
                 <button class="tab-btn active" data-tab="redeem" aria-pressed="true">兑换开通</button>
                 <button class="tab-btn" data-tab="query" aria-pressed="false">查询状态</button>
@@ -87,7 +104,7 @@
 
             <div id="redeemSection">
                 <div id="step1">
-                    <label class="field-label" for="cdkInput">兑换码 / CDK</label>
+                    <label class="field-label" for="cdkInput">ChatGPT 或 Gemini 兑换码</label>
                     <section class="input-group">
                         <input type="text" id="cdkInput" placeholder="粘贴您的兑换码" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off">
                         <button id="redeemBtn" class="btn-primary"><span class="btn-text">验证兑换码</span>
@@ -116,7 +133,7 @@
             </div>
 
             <div id="querySection" style="display: none;">
-                <label class="field-label" for="queryInput">输入卡密查询状态</label>
+                <label class="field-label" for="queryInput">查询 ChatGPT 或 Gemini 订单</label>
                 <section class="input-group">
                     <input type="text" id="queryInput" placeholder="请输入要查询的激活码" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off">
                     <button id="queryBtn" class="btn-primary"><span class="btn-text">查询状态</span>

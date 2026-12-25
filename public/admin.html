@@ -2363,6 +2363,7 @@
                         <label style="margin-bottom: 6px;">当前支付地区</label>
                         <select id="region_selector" class="asset-input">
                             <option value="PH">菲律宾 (PH) — PHP</option>
+                            <option value="ID">印尼 (ID) — IDR</option>
                             <option value="US">美国 (US) — USD</option>
                             <option value="SG">新加坡 (SG) — SGD</option>
                             <option value="MY">马来西亚 (MY) — MYR</option>
@@ -2677,6 +2678,10 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                             <option value="pro_5x">Pro 100 — chatgptprolite</option>
                             <option value="pro_20x">Pro 200 — chatgptpro</option>
                             <option value="pro_500">Pro 500 — chatgptpromax</option>
+                            <option value="gemini_ai_pro">Google AI Pro — google_ai_pro</option>
+                            <option value="gemini_ultra_5x">Google AI Ultra 5x — google_ai_ultra_5x</option>
+                            <option value="gemini_ultra_20x">Google AI Ultra 20x — google_ai_ultra_20x</option>
+                            <option value="gemini_ai_ultra">Google AI Ultra — google_ai_ultra</option>
                         </select>
                     </div>
                     <div class="form-group" style="margin-bottom: 0;">
@@ -2687,6 +2692,7 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                         <label style="margin-bottom: 6px;">支付地区</label>
                         <select id="checkout_region_selector" class="asset-input" onchange="onCheckoutRegionChange()">
                             <option value="PH">菲律宾 (PH) — PHP</option>
+                            <option value="ID">印尼 (ID) — IDR</option>
                             <option value="US">美国 (US) — USD</option>
                             <option value="SG">新加坡 (SG) — SGD</option>
                             <option value="MY">马来西亚 (MY) — MYR</option>
@@ -2844,11 +2850,19 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                         </button>
                         <input type="text" id="cdk_search" class="asset-input" placeholder="搜索激活码 / 卡密"
                             style="width: 220px;" oninput="handleCdkSearch(this.value)">
-                        <select id="cdk_plan_type" class="asset-input" style="width: 130px;">
-                            <option value="plus" selected>Plus</option>
-                            <option value="pro_5x">Pro 100</option>
-                            <option value="pro_20x">Pro 200</option>
-                            <option value="pro_500">Pro 500</option>
+                        <select id="cdk_plan_type" class="asset-input" style="width: 150px;">
+                            <optgroup label="ChatGPT">
+                                <option value="plus" selected>Plus</option>
+                                <option value="pro_5x">Pro 100</option>
+                                <option value="pro_20x">Pro 200</option>
+                                <option value="pro_500">Pro 500</option>
+                            </optgroup>
+                            <optgroup label="Gemini">
+                                <option value="gemini_ai_pro">Google AI Pro</option>
+                                <option value="gemini_ultra_5x">Google AI Ultra 5x</option>
+                                <option value="gemini_ultra_20x">Google AI Ultra 20x</option>
+                                <option value="gemini_ai_ultra">Google AI Ultra</option>
+                            </optgroup>
                         </select>
                         <input type="number" id="cdk_count" value="1" min="1" max="100" class="asset-input"
                             style="width: 80px;">
@@ -2896,6 +2910,10 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                             <button class="filter-option" onclick="selectCdkPlanTypeFilter('pro_5x', 'Pro 100')">Pro 100</button>
                             <button class="filter-option" onclick="selectCdkPlanTypeFilter('pro_20x', 'Pro 200')">Pro 200</button>
                             <button class="filter-option" onclick="selectCdkPlanTypeFilter('pro_500', 'Pro 500')">Pro 500</button>
+                            <button class="filter-option" onclick="selectCdkPlanTypeFilter('gemini_ai_pro', 'Google AI Pro')">Google AI Pro</button>
+                            <button class="filter-option" onclick="selectCdkPlanTypeFilter('gemini_ultra_5x', 'Google AI Ultra 5x')">Google AI Ultra 5x</button>
+                            <button class="filter-option" onclick="selectCdkPlanTypeFilter('gemini_ultra_20x', 'Google AI Ultra 20x')">Google AI Ultra 20x</button>
+                            <button class="filter-option" onclick="selectCdkPlanTypeFilter('gemini_ai_ultra', 'Google AI Ultra')">Google AI Ultra</button>
                         </div>
                     </div>
                     <button class="btn btn-success" onclick="togglePageSelection('cdk')">
@@ -3127,6 +3145,13 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                 </div>
                 <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:16px;">
                     <div class="form-group" style="margin-bottom:0;">
+                        <label for="billing_platform">平台</label>
+                        <select id="billing_platform" class="asset-input" onchange="switchBillingPlatform()">
+                            <option value="chatgpt">ChatGPT</option>
+                            <option value="gemini">Gemini</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
                         <label>开始日期</label>
                         <input type="date" id="billing_start_date" class="asset-input">
                     </div>
@@ -3146,6 +3171,10 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                             <option value="pro_5x">Pro 100</option>
                             <option value="pro_20x">Pro 200</option>
                             <option value="pro_500">Pro 500</option>
+                            <option value="gemini_ai_pro" hidden>Google AI Pro</option>
+                            <option value="gemini_ultra_5x" hidden>Google AI Ultra 5x</option>
+                            <option value="gemini_ultra_20x" hidden>Google AI Ultra 20x</option>
+                            <option value="gemini_ai_ultra" hidden>Google AI Ultra</option>
                         </select>
                     </div>
                     <div class="form-group" style="margin-bottom:0;">
@@ -6075,14 +6104,15 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                 const usedAt = typeof cdk === 'string' ? null : cdk.used_at;
                 const sessionPreview = typeof cdk === 'string' ? null : (cdk.session_preview || null);
 
-                const planTypeLabel = { plus: 'Plus', pro_5x: 'Pro 100', pro_20x: 'Pro 200', pro_500: 'Pro 500' }[planType] || 'Plus';
-                const planTypeColor = { plus: '#2563eb', pro_5x: '#8b5cf6', pro_20x: '#ec4899', pro_500: '#b87916' }[planType] || '#2563eb';
-                const planTypeBg = { plus: 'rgba(37, 99, 235, 0.12)', pro_5x: 'rgba(139, 92, 246, 0.12)', pro_20x: 'rgba(236, 72, 153, 0.12)', pro_500: 'rgba(184, 121, 22, 0.12)' }[planType] || 'rgba(37, 99, 235, 0.12)';
+                const planTypeLabel = { plus: 'Plus', pro_5x: 'Pro 100', pro_20x: 'Pro 200', pro_500: 'Pro 500', gemini_ai_pro: 'Google AI Pro', gemini_ultra_5x: 'Google AI Ultra 5x', gemini_ultra_20x: 'Google AI Ultra 20x', gemini_ai_ultra: 'Google AI Ultra' }[planType] || 'Plus';
+                const planTypeColor = { plus: '#2563eb', pro_5x: '#8b5cf6', pro_20x: '#ec4899', pro_500: '#b87916', gemini_ai_pro: '#0f766e', gemini_ultra_5x: '#0284c7', gemini_ultra_20x: '#7c3aed', gemini_ai_ultra: '#7c3aed' }[planType] || '#2563eb';
+                const planTypeBg = { plus: 'rgba(37, 99, 235, 0.12)', pro_5x: 'rgba(139, 92, 246, 0.12)', pro_20x: 'rgba(236, 72, 153, 0.12)', pro_500: 'rgba(184, 121, 22, 0.12)', gemini_ai_pro: 'rgba(15, 118, 110, 0.12)', gemini_ultra_5x: 'rgba(2, 132, 199, 0.12)', gemini_ultra_20x: 'rgba(124, 58, 237, 0.12)', gemini_ai_ultra: 'rgba(124, 58, 237, 0.12)' }[planType] || 'rgba(37, 99, 235, 0.12)';
 
                 return `
                 <tr>
                     <td class="select-cell"><input type="checkbox" ${selectedItems.cdk.has(code) ? 'checked' : ''} onchange="toggleSelection('cdk', '${code}', this.checked)"></td>
-                    <td><span class="cdk-copy" onclick="copyCDK('${code}')"><code>${code}</code><i data-lucide="copy"></i></span></td>
+                    <td><span class="cdk-copy" onclick="copyCDK('${code}')"><code>${escapeHtml(code)}</code><i data-lucide="copy"></i></span>
+                        <button class="btn" style="margin-left:6px;padding:3px 8px;font-size:12px;" data-code="${escapeHtml(code)}" data-platform="${planType.startsWith('gemini_') ? 'gemini' : 'chatgpt'}" onclick="copyRedemptionLink(this)">复制链接</button></td>
                     <td style="text-align:center"><span class="status-badge" style="background: ${planTypeBg}; color: ${planTypeColor}">${planTypeLabel}</span></td>
                     <td><code>${sessionPreview ? escapeHtml(sessionPreview) : '-'}</code></td>
                     <td style="text-align:center"><span class="readonly-switch ${shipped ? 'active' : ''}" title="${shipped ? '已出库' : '未出库'}"></span></td>
@@ -6102,6 +6132,17 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
             }).join('');
             renderPagination('cdk_pagination', 'cdk', pageData.total);
             lucide.createIcons();
+        }
+
+        async function copyRedemptionLink(button) {
+            const cdk = button.dataset.code;
+            try {
+                const link = new URL(button.dataset.platform === 'gemini' ? '/gemini.html' : '/', location.origin);
+                link.hash = new URLSearchParams({ cdk });
+                await copyText(link.href);
+                await markCDKShipped(cdk);
+                showMessage('已复制专属兑换链接', 'success');
+            } catch { showMessage('复制兑换链接失败', 'error'); }
         }
 
         async function copyCDK(cdk) {
@@ -6697,7 +6738,7 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                 const res = await authFetch('/api/admin/cdks/import', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ cdks: codes })
+                    body: JSON.stringify({ cdks: codes, plan_type: document.getElementById('cdk_plan_type').value })
                 });
                 const data = await res.json();
                 if (!res.ok || !data.success) {
@@ -7447,8 +7488,21 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
         // ==================== 账单记录 ====================
         const billingState = { page: 1, pageSize: 20, total: 0 };
 
+        function switchBillingPlatform() {
+            const google = document.getElementById('billing_platform')?.value === 'gemini';
+            const plan = document.getElementById('billing_plan_type');
+            if (plan) {
+                for (const option of plan.options) option.hidden = Boolean(option.value) && option.value.startsWith('gemini_') !== google;
+                plan.value = '';
+            }
+            const statusSel = document.getElementById('billing_status');
+            if (statusSel) statusSel.value = '';
+            loadBillingRecords(1);
+        }
+
         function getBillingFilters() {
             return {
+                platform: document.getElementById('billing_platform')?.value || 'chatgpt',
                 start_date: document.getElementById('billing_start_date')?.value || '',
                 end_date: document.getElementById('billing_end_date')?.value || '',
                 card_last4: document.getElementById('billing_card_last4')?.value.trim() || '',
@@ -7460,7 +7514,7 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
         async function loadBillingRecords(page) {
             billingState.page = page || billingState.page;
             const filters = getBillingFilters();
-            const params = new URLSearchParams();
+            const params = new URLSearchParams({ platform: filters.platform });
             if (filters.start_date) params.set('start_date', filters.start_date);
             if (filters.end_date) params.set('end_date', filters.end_date);
             if (filters.card_last4) params.set('card_last4', filters.card_last4);
@@ -7492,7 +7546,7 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                 tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; color:var(--text-dim); padding:32px;">暂无账单记录</td></tr>`;
                 return;
             }
-            const planLabels = { plus: 'Plus', pro_5x: 'Pro 100', pro_20x: 'Pro 200', pro_500: 'Pro 500' };
+            const planLabels = { plus: 'Plus', pro_5x: 'Pro 100', pro_20x: 'Pro 200', pro_500: 'Pro 500', gemini_ai_pro: 'Google AI Pro', gemini_ultra_5x: 'Google AI Ultra 5x', gemini_ultra_20x: 'Google AI Ultra 20x', gemini_ai_ultra: 'Google AI Ultra' };
             tbody.innerHTML = records.map(r => {
                 const time = r.payment_time ? new Date(r.payment_time).toLocaleString('zh-CN') : '-';
                 const statusClass = r.status === 'success' ? 'status-success' : 'status-failed';
@@ -7598,7 +7652,7 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
 
         async function exportBillingCSV() {
             const filters = getBillingFilters();
-            const params = new URLSearchParams();
+            const params = new URLSearchParams({ platform: filters.platform });
             if (filters.start_date) params.set('start_date', filters.start_date);
             if (filters.end_date) params.set('end_date', filters.end_date);
             if (filters.card_last4) params.set('card_last4', filters.card_last4);
@@ -8025,7 +8079,16 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
         function renderCheckoutPlanTypeOptions() {
             const sel = document.getElementById('checkout_plan_type');
             if (!sel) return;
-            const labels = { plus: 'Plus', pro_5x: 'Pro 100', pro_20x: 'Pro 200', pro_500: 'Pro 500' };
+            const labels = {
+                plus: 'Plus',
+                pro_5x: 'Pro 100',
+                pro_20x: 'Pro 200',
+                pro_500: 'Pro 500',
+                gemini_ai_pro: 'Google AI Pro',
+                gemini_ultra_5x: 'Google AI Ultra 5x',
+                gemini_ultra_20x: 'Google AI Ultra 20x',
+                gemini_ai_ultra: 'Google AI Ultra'
+            };
             const current = sel.value || 'plus';
             sel.innerHTML = Object.keys(checkoutPlanMap).map((key) => {
                 const name = checkoutPlanMap[key] || checkoutPlanMap.plus;
@@ -8038,10 +8101,22 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
         function syncCheckoutPlanName() {
             const planType = document.getElementById('checkout_plan_type')?.value || 'plus';
             const input = document.getElementById('checkout_plan_name');
+            const sessionInput = document.getElementById('checkout_session_input');
+            const regionSel = document.getElementById('checkout_region_selector');
             const mapped = checkoutPlanMap[planType] || checkoutPlanMap.plus || 'chatgptplusplan';
             if (input) {
                 input.value = mapped;
                 input.dataset.autoValue = mapped;
+            }
+            const isGemini = planType.startsWith('gemini_');
+            if (sessionInput) {
+                sessionInput.placeholder = isGemini
+                    ? '粘贴 Google Cookies JSON（登录 one.google.com 后用 Cookie-Editor 导出 google.com cookies[] 或 Cookie 请求头）'
+                    : '粘贴完整 Session JSON（从 chatgpt.com/api/auth/session 复制）';
+            }
+            if (isGemini && regionSel && !['PH', 'ID', 'US'].includes(regionSel.value)) {
+                regionSel.value = planType.includes('ultra') ? 'ID' : 'PH';
+                onCheckoutRegionChange();
             }
         }
 

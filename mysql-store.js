@@ -2647,7 +2647,7 @@ async function createActivationTask(details) {
     return withTransaction(async (connection) => {
         const options = { connection };
         const rows = await runQuery(
-            'SELECT used_at, is_active, type FROM cdk_codes WHERE cdk_code = ? FOR UPDATE',
+            'SELECT used_at, is_active, type, plan_type FROM cdk_codes WHERE cdk_code = ? FOR UPDATE',
             [details.cdkCode], options
         );
         const code = rows[0];
@@ -2657,7 +2657,9 @@ async function createActivationTask(details) {
             [details.cdkCode], options
         );
         if (running.length) return { jobKey: running[0].job_key, existing: true };
-        if (code.used_at) return null;
+        const isCodeGemini = Boolean(code.plan_type && code.plan_type.startsWith('gemini_'));
+        const expectGemini = details.platform === 'gemini';
+        if (code.used_at || isCodeGemini !== expectGemini) return null;
         await runExecute('UPDATE cdk_codes SET used_at = CURRENT_TIMESTAMP WHERE cdk_code = ?', [details.cdkCode], options);
         return createTaskLog(details, options);
     });
@@ -3398,26 +3400,23 @@ async function createBillingRecord(data) {
     return result.insertId;
 }
 
-/**
- * 查询账单列表（分页 + 筛选）
- * @param {object} filters - { startDate, endDate, cardLast4, planType, status }
- * @param {number} page - 页码（从 1 开始）
- * @param {number} pageSize - 每页条数（默认 20）
- * @returns {Promise<{ records: Array, total: number, page: number, pageSize: number }>}
- */
-async function listBillingRecords(filters = {}, page = 1, pageSize = 20) {
-    page = Math.max(1, Number(page) || 1);
-    pageSize = Math.max(1, Math.min(100, Number(pageSize) || 20));
-
+function billingSource(filters) {
+    const source = 'billing_records';
     const conditions = [];
     const params = [];
+
+    if (filters.platform === 'gemini') {
+        conditions.push("plan_type LIKE 'gemini_%'");
+    } else if (filters.platform === 'chatgpt') {
+        conditions.push("plan_type NOT LIKE 'gemini_%'");
+    }
 
     if (filters.startDate) {
         conditions.push('payment_time >= ?');
         params.push(filters.startDate);
     }
     if (filters.endDate) {
-        conditions.push('payment_time <= ?');
+        conditions.push(/^\d{4}-\d{2}-\d{2}$/.test(filters.endDate) ? 'payment_time < DATE_ADD(?, INTERVAL 1 DAY)' : 'payment_time <= ?');
         params.push(filters.endDate);
     }
     if (filters.cardLast4) {
@@ -3434,9 +3433,23 @@ async function listBillingRecords(filters = {}, page = 1, pageSize = 20) {
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    return { source, params, whereClause };
+}
 
+/**
+ * 查询账单列表（分页 + 筛选）
+ * @param {object} filters - { startDate, endDate, cardLast4, planType, status, platform }
+ * @param {number} page - 页码（从 1 开始）
+ * @param {number} pageSize - 每页条数（默认 20）
+ * @returns {Promise<{ records: Array, total: number, page: number, pageSize: number }>}
+ */
+async function listBillingRecords(filters = {}, page = 1, pageSize = 20) {
+    page = Math.max(1, Number(page) || 1);
+    pageSize = Math.max(1, Math.min(100, Number(pageSize) || 20));
+
+    const { source, params, whereClause } = billingSource(filters);
     const countRows = await runQuery(
-        `SELECT COUNT(*) AS total FROM billing_records ${whereClause}`,
+        `SELECT COUNT(*) AS total FROM ${source} ${whereClause}`,
         params
     );
     const total = Number(countRows[0]?.total || 0);
@@ -3444,9 +3457,9 @@ async function listBillingRecords(filters = {}, page = 1, pageSize = 20) {
     const offset = (page - 1) * pageSize;
     const records = await runQuery(
         `SELECT id, payment_time, card_number, card_last4, amount, currency, plan_type, stripe_session_id, cdk_code, email, status, error_code, error_message, created_at
-         FROM billing_records
+         FROM ${source}
          ${whereClause}
-         ORDER BY payment_time DESC
+         ORDER BY payment_time DESC, id DESC
          LIMIT ? OFFSET ?`,
         [...params, pageSize, offset]
     );
@@ -3460,43 +3473,18 @@ async function listBillingRecords(filters = {}, page = 1, pageSize = 20) {
  * @returns {Promise<string>} CSV 字符串
  */
 async function exportBillingRecordsCSV(filters = {}) {
-    const conditions = [];
-    const params = [];
-
-    if (filters.startDate) {
-        conditions.push('payment_time >= ?');
-        params.push(filters.startDate);
-    }
-    if (filters.endDate) {
-        conditions.push('payment_time <= ?');
-        params.push(filters.endDate);
-    }
-    if (filters.cardLast4) {
-        conditions.push('card_last4 = ?');
-        params.push(String(filters.cardLast4));
-    }
-    if (filters.planType) {
-        conditions.push('plan_type = ?');
-        params.push(String(filters.planType));
-    }
-    if (filters.status) {
-        conditions.push('status = ?');
-        params.push(String(filters.status));
-    }
-
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-
+    const { source, params, whereClause } = billingSource(filters);
     const rows = await runQuery(
         `SELECT payment_time, card_number, card_last4, amount, currency, plan_type, stripe_session_id, cdk_code, email, status, error_code, error_message
-         FROM billing_records
+         FROM ${source}
          ${whereClause}
-         ORDER BY payment_time DESC
+         ORDER BY payment_time DESC, id DESC
          LIMIT 10000`,
         params
     );
 
     const BOM = '\uFEFF';
-    const headers = '支付时间,卡号,卡片后四位,金额,币种,套餐类型,Stripe Session ID,CDK码,邮箱,状态,错误码,错误信息';
+    const headers = '支付时间,卡号,卡片后四位,金额,币种,套餐类型,Session ID,CDK码,邮箱,状态,错误码,错误信息';
 
     const csvRows = rows.map((row) => {
         const paymentTime = row.payment_time

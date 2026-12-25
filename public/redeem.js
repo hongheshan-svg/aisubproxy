@@ -61,6 +61,7 @@
         });
         $('redeemSection').style.display = tab === 'redeem' ? 'block' : 'none';
         $('querySection').style.display = tab === 'query' ? 'block' : 'none';
+        $('flowStepper').style.display = $('flowStatusBadge').style.display = tab === 'query' ? 'none' : '';
         $('statusMessage').style.display = 'none';
         if (tab === 'query') {
             $('queryInput').value = verifiedCdk || $('cdkInput').value;
@@ -201,6 +202,10 @@
             const result = await requestJson('/api/verify-cdk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cdk }) });
             if (!result.success) throw new Error(result.message || '兑换码无效');
             verifiedCdk = cdk;
+            if (result.data?.plan_type?.startsWith('gemini_')) {
+                location.assign('/gemini.html#' + new URLSearchParams({ cdk }));
+                return;
+            }
             if (result.data?.jobKey) { track(result.data.jobKey); return; }
             showAccountStep(PLAN_LABELS[result.data?.plan_type] || PLAN_LABELS.plus);
             flow(2, 'cdk_ok');
@@ -259,7 +264,8 @@
         try {
             const data = await queryCode(cdk);
             if (data.task) { verifiedCdk = cdk; progressValue = 0; track(data.task.jobKey, data.task); }
-            else status(`兑换码状态：${data.status}${data.usedAt ? `，使用时间：${data.usedAt}` : ''}`, 'info');
+            else if (data.plan_type?.startsWith('gemini_')) status(`${data.plan_label}　${data.status}`);
+            else status(`${data.plan_label || 'ChatGPT'}　${data.status}${data.usedAt ? `，使用时间：${data.usedAt}` : ''}`, 'info');
         } catch (error) { status(error.message, 'error'); }
         finally { loading($('queryBtn'), false, '查询状态'); }
     });
@@ -291,6 +297,10 @@
             if (!result.success) throw new Error('runtime unavailable');
             const active = Math.max(0, Number(result.runtime?.active_foreground_jobs) || 0);
             const max = Math.max(1, Number(result.runtime?.max_foreground_jobs) || 1);
+            const g = result.runtime?.gemini;
+            const gRegions = Array.isArray(g?.regions) && g.regions.length ? `（${g.regions.join(' / ')}）` : '';
+            $('geminiAvailability').textContent = result.runtime?.maintenance ? 'Gemini · 维护中' : g
+                ? `Gemini · AI Pro / Ultra 5x / Ultra 20x 可用${gRegions}` : 'Gemini · 状态未知';
             const full = active >= max;
             const maintenance = result.runtime?.maintenance;
             $('publicForegroundSlots').textContent = `${active} / ${max}`;
@@ -303,6 +313,7 @@
                 $('publicForegroundSlotGrid').append(slot);
             }
         } catch (error) {
+            $('geminiAvailability').textContent = 'Gemini · 状态暂不可用';
             $('publicForegroundSlots').textContent = '—';
             $('publicForegroundSlotsMeta').textContent = '连接暂不可用，正在自动重试。';
             $('publicRuntimeCard').className = 'public-runtime-panel';
@@ -323,6 +334,17 @@
     window.addEventListener('pageshow', event => { if (event.persisted) { runtimePoller.start(); if (jobKey && !completed) taskPoller.start(); wake(); } });
     flow(1, 'pending');
     runtimePoller.start();
+    if (new URLSearchParams(location.search).get('view') === 'orders') {
+        switchTab('query');
+        return;
+    }
+    const linkedCode = new URLSearchParams(location.hash.slice(1)).get('cdk');
+    if (linkedCode && linkedCode.length <= $('cdkInput').maxLength) {
+        history.replaceState(null, '', location.pathname + location.search);
+        $('cdkInput').value = linkedCode;
+        $('cdkInput').focus();
+        return;
+    }
     try {
         const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY));
         if (saved?.cdk) {

@@ -16,6 +16,7 @@ const { resolveGeminiPlan } = require('./plan-config');
 const { GOOGLE_ONE_ORIGIN, isGoogleLoginUrl, isGoogleReauthUrl } = require('./gemini-session-auth');
 
 const GOOGLE_CHECKOUT_FRAME_RE = /tokenized\.play\.google\.com|play\.google\.com\/.*(?:eacquire|checkout|store\/payment)|payments\.google\.com|pay\.google\.com/i;
+const GEMINI_CTA_RE = /Get\s+Google\s+AI(?:\s+(?:Pro|Ultra))?|Get\s+offer|Get\s+started|Get\s+discount|Upgrade|Subscribe|Continue|升级|订阅|立即开通|获取|选择/i;
 
 async function readFrameVisibleText(frame, timeout = 1500) {
     const inner = await frame.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => '');
@@ -232,14 +233,22 @@ async function openGeminiCheckout(page, { planType, region = 'PH', checkPriceCap
     for (const targetUrl of urls) {
         console.log(`🧭 [Gemini] 正在打开套餐页: ${targetUrl} (目标: ${planCfg.label}, 期望地区: ${region})`);
         await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
-        await page.waitForTimeout(2500);
 
-        if (isGoogleLoginUrl(page.url())) {
-            throw new Error('Google 登录状态失效，页面跳转到登录页');
-        }
-        const blocked = await detectGoogleReauthOrCaptcha(page);
-        if (blocked.blocked) {
-            throw new Error(blocked.reason);
+        // 等待 Google One 套餐卡片渲染就绪（适配 PH / ID 慢代理，最多 12 秒）
+        const hydrateDeadline = Date.now() + 12000;
+        while (Date.now() < hydrateDeadline) {
+            if (isGoogleLoginUrl(page.url())) {
+                throw new Error('Google 登录状态失效，页面跳转到登录页');
+            }
+            const blocked = await detectGoogleReauthOrCaptcha(page);
+            if (blocked.blocked) {
+                throw new Error(blocked.reason);
+            }
+            const readyBtn = page.getByRole('button', { name: GEMINI_CTA_RE }).first();
+            if ((await readyBtn.count()) > 0 && await readyBtn.isVisible({ timeout: 300 }).catch(() => false)) {
+                break;
+            }
+            await page.waitForTimeout(500);
         }
 
         for (const titlePattern of planCfg.titlePatterns) {
@@ -247,8 +256,8 @@ async function openGeminiCheckout(page, { planType, region = 'PH', checkPriceCap
             const count = Math.min(await cards.count(), 25);
             for (let i = count - 1; i >= 0; i -= 1) {
                 const card = cards.nth(i);
-                const btn = card.getByRole('button', { name: /Get offer|Upgrade|Subscribe|Get started|Continue|升级|订阅|立即开通|选择/i }).first();
-                const link = card.getByRole('link', { name: /Get offer|Upgrade|Subscribe|Get started|Continue|升级|订阅|立即开通|选择/i }).first();
+                const btn = card.getByRole('button', { name: GEMINI_CTA_RE }).first();
+                const link = card.getByRole('link', { name: GEMINI_CTA_RE }).first();
                 const cta = (await btn.count()) > 0 && await btn.isVisible({ timeout: 250 }).catch(() => false)
                     ? btn
                     : ((await link.count()) > 0 && await link.isVisible({ timeout: 250 }).catch(() => false) ? link : null);

@@ -6,6 +6,7 @@
 
 const { chromium } = require('playwright-extra');
 const StealthPlugin = require('puppeteer-extra-plugin-stealth');
+const { ensureXvfbDisplay } = require('./xvfb-ensure');
 
 const _stealth = StealthPlugin();
 // 环境由 browser-environment 统一设置；禁止插件填入另一套 UA/硬件值。
@@ -58,6 +59,10 @@ async function connectStandaloneBrowser(options = {}) {
     }
     if (options.proxyConfig) {
         launchOptions.proxy = options.proxyConfig;
+    }
+
+    if (headful) {
+        await ensureXvfbDisplay({ headful: true });
     }
 
     const browser = await chromium.launch(launchOptions);

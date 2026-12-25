@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright-extra');
 const StealthPlugin = require('puppeteer-extra-plugin-stealth');
+const { ensureXvfbDisplay } = require('./xvfb-ensure');
 
 const _poolStealth = StealthPlugin();
 // 环境由 browser-environment 统一设置；禁止插件填入另一套 UA/硬件值。
@@ -144,8 +145,13 @@ async function warmSlot(slotId) {
     const profileDir = path.join(__dirname, 'data', 'browser-pool', `slot-${slotId}`);
     fs.mkdirSync(profileDir, { recursive: true });
 
+    const headful = process.env.HEADFUL === '1';
+    if (headful) {
+        await ensureXvfbDisplay({ headful: true });
+    }
+
     const launchOptions = {
-        headless: process.env.HEADFUL !== '1',
+        headless: !headful,
         args: buildLaunchArgs(port),
         viewport: { width: 1920, height: 1080 },
         locale: 'en-US',

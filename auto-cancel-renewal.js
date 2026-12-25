@@ -11,15 +11,40 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * Turns off auto-renewal after a confirmed payment. Never throws, and reports
  * success only once the account itself says it will not renew.
  */
-async function cancelRenewalAfterActivation(token, { email = '', log = () => {}, delays = RETRY_DELAYS_MS } = {}) {
+async function cancelRenewalAfterActivation(token, {
+    email = '',
+    accountId = '',
+    requestContext = null,
+    clientEnv = null,
+    refreshToken = null,
+    log = () => {},
+    delays = RETRY_DELAYS_MS
+} = {}) {
+    let activeToken = String(token || '').trim();
+    let refreshedOn401 = false;
     let error = '';
     for (let attempt = 1; attempt <= delays.length; attempt += 1) {
         await sleep(delays[attempt - 1]);
         let result;
+        const callOptions = { email };
+        if (accountId) callOptions.accountId = accountId;
+        if (requestContext) callOptions.requestContext = requestContext;
+        if (clientEnv) callOptions.clientEnv = clientEnv;
         try {
-            result = await subscription.cancelAutoRenew(token, { email });
+            result = await subscription.cancelAutoRenew(activeToken, callOptions);
         } catch (cause) {
             result = { ok: false, statusCode: 502, error: cause.message };
+        }
+
+        if (!result.ok && result.statusCode === 401 && typeof refreshToken === 'function' && !refreshedOn401) {
+            refreshedOn401 = true;
+            try {
+                const nextToken = String(await refreshToken() || '').trim();
+                if (nextToken && nextToken !== activeToken) {
+                    activeToken = nextToken;
+                    result = await subscription.cancelAutoRenew(activeToken, callOptions);
+                }
+            } catch (_) { /* keep original 401 error */ }
         }
 
         if (result.ok && result.data?.autoRenewRaw === false) {

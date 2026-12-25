@@ -89,3 +89,20 @@ it('waits for slow progress writes before persisting the final status', async ()
     await work;
     expect(store.updateTaskLog).toHaveBeenLastCalledWith('local-job', expect.objectContaining({ status: 'success' }));
 });
+it('skips server-side renewal cancel when worker already cancelled in browser session and clears global session cookie env', async () => {
+    const subscription = require('../subscription-check');
+    const cancelSpy = vi.spyOn(subscription, 'cancelAutoRenew');
+    vi.stubEnv('CHATGPT_SESSION_COOKIE', 'global-stale-cookie');
+    spawnSpy.mockClear();
+    output = 'PAYMENT_SUCCESS\nAUTO_RENEWAL_CANCELLED\n';
+    await run();
+    expect(spawnSpy.mock.calls[0][2].env.CHATGPT_SESSION_COOKIE).toBe('');
+    expect(spawnSpy.mock.calls[0][2].env.CHATGPT_SESSION_TOKEN).toBe('');
+    expect(cancelSpy).not.toHaveBeenCalled();
+    expect(store.updateTaskLog).toHaveBeenLastCalledWith('local-job', expect.objectContaining({
+        status: 'success',
+        message: '激活成功；已关闭自动续费'
+    }));
+    cancelSpy.mockRestore();
+    vi.unstubAllEnvs();
+});

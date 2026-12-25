@@ -34,4 +34,23 @@ describe('cancelRenewalAfterActivation', () => {
         expect(await cancelRenewalAfterActivation('t', { delays })).toEqual({ ok: false, error: 'network' });
         expect(cancel).toHaveBeenCalledTimes(3);
     });
+    it('refreshes the access token on 401 and forwards requestContext/clientEnv', async () => {
+        const requestContext = { get: vi.fn(), fetch: vi.fn() };
+        const clientEnv = { deviceId: 'dev-1', accountId: 'acc-1' };
+        const refreshToken = vi.fn().mockResolvedValue('fresh-token');
+        cancel
+            .mockResolvedValueOnce({ ok: false, statusCode: 401, error: 'expired' })
+            .mockResolvedValueOnce(off);
+        expect(await cancelRenewalAfterActivation('stale-token', {
+            email: 'a@b.com',
+            accountId: 'acc-1',
+            requestContext,
+            clientEnv,
+            refreshToken,
+            delays
+        })).toEqual({ ok: true });
+        expect(refreshToken).toHaveBeenCalledTimes(1);
+        expect(cancel).toHaveBeenNthCalledWith(1, 'stale-token', { email: 'a@b.com', accountId: 'acc-1', requestContext, clientEnv });
+        expect(cancel).toHaveBeenNthCalledWith(2, 'fresh-token', { email: 'a@b.com', accountId: 'acc-1', requestContext, clientEnv });
+    });
 });

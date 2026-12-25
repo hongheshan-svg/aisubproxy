@@ -232,7 +232,7 @@ async function ensureCardPaymentTabSelected(page, options = {}) {
  * @param {number} [timeout]
  * @returns {Promise<boolean>} 是否确认未勾选
  */
-async function uncheckSavePaymentDetails(page, timeout = 8000) {
+async function uncheckSavePaymentDetails(page, timeout = 2000) {
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
@@ -611,8 +611,8 @@ async function completeStripeCardPayment(page, cardInfo, address, options = {}) 
 
         // 等待账单地址区域出现（chatgpt.com/checkout 在填完卡号后才会展示）
         console.log('[Stripe] Step 5: 等待账单地址表单出现...');
-        await waitForBillingFields(page, 25000);
-        await page.waitForTimeout(1200);
+        await waitForBillingFields(page, 12000);
+        await page.waitForTimeout(500);
 
         holderName = generateRandomName();
 
@@ -683,19 +683,18 @@ async function completeStripeCardPayment(page, cardInfo, address, options = {}) 
                 'input[type="checkbox"][name*="terms"]',
                 'input[type="checkbox"][id*="agree"]',
                 'input[type="checkbox"][id*="terms"]',
-                '.CheckboxInput input[type="checkbox"]',
                 '[data-testid*="agreement"] input[type="checkbox"]',
-                '[data-testid*="terms"] input[type="checkbox"]',
-                'input[type="checkbox"]'
+                '[data-testid*="terms"] input[type="checkbox"]'
             ];
 
             for (const sel of checkboxSelectors) {
                 try {
                     const checkbox = page.locator(sel).first();
-                    if (await checkbox.isVisible({ timeout: 2000 })) {
-                        const isChecked = await checkbox.isChecked();
+                    if ((await checkbox.count()) === 0) continue;
+                    if (await checkbox.isVisible({ timeout: 400 })) {
+                        const isChecked = await checkbox.isChecked({ timeout: 1000 }).catch(() => false);
                         if (!isChecked) {
-                            await checkbox.check();
+                            await checkbox.check({ timeout: 2000 });
                             console.log('[Stripe] ✅ 已勾选服务协议');
                         }
                         break;
@@ -1130,7 +1129,7 @@ async function waitForStripeFrame(page, selectors, timeout) {
     return null;
 }
 
-async function waitForBillingFields(page, timeout = 20000) {
+async function waitForBillingFields(page, timeout = 12000) {
     // 原生 select 常被隐藏 → 用 count() 判断是否已挂载，而非 isVisible
     const attachedSelectors = [
         '#billingAddress-countryInput',
@@ -1146,6 +1145,12 @@ async function waitForBillingFields(page, timeout = 20000) {
         'input[autocomplete="address-line1"]',
         '#billingAddressLine1'
     ];
+    const labelPatterns = [
+        /country or region/i,
+        /address line 1/i,
+        /^full name$/i
+    ];
+    const frameSelector = 'input[name*="address" i], input[autocomplete*="address"], select[name="country"], input[name*="name" i]';
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
         for (const sel of attachedSelectors) {
@@ -1157,12 +1162,29 @@ async function waitForBillingFields(page, timeout = 20000) {
         }
         for (const sel of visibleSelectors) {
             try {
-                if (await page.locator(sel).first().isVisible({ timeout: 300 })) {
+                const el = page.locator(sel).first();
+                if ((await el.count()) > 0 && await el.isVisible({ timeout: 200 }).catch(() => false)) {
                     return true;
                 }
             } catch (_) { /* continue */ }
         }
-        await page.waitForTimeout(500);
+        for (const pat of labelPatterns) {
+            try {
+                const el = page.getByLabel(pat).first();
+                if ((await el.count()) > 0 && await el.isVisible({ timeout: 200 }).catch(() => false)) {
+                    return true;
+                }
+            } catch (_) { /* continue */ }
+        }
+        for (const frame of page.frames()) {
+            if (frame === page.mainFrame()) continue;
+            try {
+                if ((await frame.locator(frameSelector).count()) > 0) {
+                    return true;
+                }
+            } catch (_) { /* continue */ }
+        }
+        await page.waitForTimeout(350);
     }
     console.warn('[Stripe] ⚠️ 账单地址字段未在超时内出现，将尝试继续填写');
     return false;
@@ -1239,10 +1261,72 @@ async function fillFirstVisibleSelector(page, selectors, value, logLabel, waitMs
     return false;
 }
 
-async function selectFirstVisibleSelect(page, selectors, optionLabels, logLabel, waitMs = 8000) {
+/**
+ * 在原生 <select> 上一次性读取所有 <option> 并精准匹配，避免 Playwright selectOption
+ * 对每个不匹配候选值触发默认 30s 超时。
+ */
+async function selectNativeOptionFast(el, optionLabels, logLabel, timeoutMs = 2000) {
+    const candidates = [...new Set((optionLabels || []).map((v) => String(v || '').trim()).filter(Boolean))];
+    if (!candidates.length) return false;
+
+    const optionsMeta = await el.evaluate((node) => {
+        if (!node || !node.options) return null;
+        return Array.from(node.options).map((opt) => ({
+            value: String(opt.value || '').trim(),
+            label: String(opt.textContent || '').trim(),
+            disabled: Boolean(opt.disabled)
+        }));
+    }).catch(() => null);
+
+    if (Array.isArray(optionsMeta) && optionsMeta.length > 0) {
+        const enabled = optionsMeta.filter((opt) => !opt.disabled);
+        let matched = null;
+        for (const candidate of candidates) {
+            const lower = candidate.toLowerCase();
+            matched = enabled.find((opt) => opt.value === candidate)
+                || enabled.find((opt) => opt.label === candidate)
+                || enabled.find((opt) => opt.value.toLowerCase() === lower)
+                || enabled.find((opt) => opt.label.toLowerCase() === lower)
+                || enabled.find((opt) => opt.label.toLowerCase().includes(lower));
+            if (matched) break;
+        }
+        if (!matched) {
+            return false;
+        }
+        try {
+            await el.selectOption({ value: matched.value }, { timeout: timeoutMs });
+            console.log(`  [Stripe] ✅ ${logLabel}: ${matched.value || matched.label} (value)`);
+            return true;
+        } catch (_) {
+            try {
+                await el.selectOption({ label: matched.label }, { timeout: timeoutMs });
+                console.log(`  [Stripe] ✅ ${logLabel}: ${matched.label}`);
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+    }
+
+    for (const opt of candidates) {
+        try {
+            await el.selectOption({ value: opt }, { timeout: timeoutMs });
+            console.log(`  [Stripe] ✅ ${logLabel}: ${opt} (value)`);
+            return true;
+        } catch (_) { /* next */ }
+        try {
+            await el.selectOption({ label: opt }, { timeout: timeoutMs });
+            console.log(`  [Stripe] ✅ ${logLabel}: ${opt}`);
+            return true;
+        } catch (_) { /* next */ }
+    }
+    return false;
+}
+
+async function selectFirstVisibleSelect(page, selectors, optionLabels, logLabel, waitMs = 2000) {
     const options = [...new Set(optionLabels.map(String).filter(Boolean))];
     const deadline = Date.now() + waitMs;
-    while (Date.now() < deadline) {
+    do {
         for (const sel of selectors) {
             try {
                 const el = page.locator(sel).first();
@@ -1254,25 +1338,17 @@ async function selectFirstVisibleSelect(page, selectors, optionLabels, logLabel,
                     if (ok) return true;
                     continue;
                 }
-                // 原生 <select> 常被视觉隐藏（自定义下拉覆盖），不要求 visible，直接 selectOption
-                for (const opt of options) {
-                    try {
-                        await el.selectOption({ label: opt }, { timeout: 2000 });
-                        console.log(`  [Stripe] ✅ ${logLabel}: ${opt}`);
-                        await page.waitForTimeout(600);
-                        return true;
-                    } catch (_) { /* next */ }
-                    try {
-                        await el.selectOption({ value: opt }, { timeout: 2000 });
-                        console.log(`  [Stripe] ✅ ${logLabel}: ${opt} (value)`);
-                        await page.waitForTimeout(600);
-                        return true;
-                    } catch (_) { /* next */ }
+                // 原生 <select> 常被视觉隐藏（自定义下拉覆盖），不要求 visible，直接精准匹配
+                if (await selectNativeOptionFast(el, options, logLabel, 2000)) {
+                    await page.waitForTimeout(400);
+                    return true;
                 }
             } catch (_) { /* next selector */ }
         }
-        await page.waitForTimeout(500);
-    }
+        if (Date.now() < deadline) {
+            await page.waitForTimeout(350);
+        }
+    } while (Date.now() < deadline);
     return false;
 }
 
@@ -1280,15 +1356,17 @@ async function getCurrentBillingCountryValue(page) {
     for (const sel of OPENAI_BILLING_FIELD_SELECTORS.country) {
         try {
             const el = page.locator(sel).first();
-            if (!(await el.isVisible({ timeout: 800 }))) continue;
+            if ((await el.count()) === 0) continue;
             const tag = await resolveElementTag(el);
             if (tag !== 'select') continue;
-            const value = await el.inputValue().catch(() => '');
+            const value = await el.inputValue({ timeout: 500 }).catch(() => '');
             const label = await el.evaluate((node) => {
                 const opt = node.options[node.selectedIndex];
                 return opt ? opt.textContent.trim() : '';
             }).catch(() => '');
-            return { value, label };
+            if (value || label) {
+                return { value, label };
+            }
         } catch (_) { /* next */ }
     }
     return { value: '', label: '' };
@@ -1515,19 +1593,10 @@ async function selectBillingComboboxItem(page, item, optionLabels, logLabel) {
             tag = await resolveElementTag(item.el);
         }
         if (tag === 'select') {
-            for (const opt of options) {
-                try {
-                    await item.el.selectOption({ label: String(opt) });
-                    console.log(`  [Stripe] ✅ ${logLabel}: ${opt}`);
-                    await page.waitForTimeout(600);
-                    return true;
-                } catch (_) { /* next */ }
-                try {
-                    await item.el.selectOption({ value: String(opt) });
-                    console.log(`  [Stripe] ✅ ${logLabel}: ${opt} (value)`);
-                    await page.waitForTimeout(600);
-                    return true;
-                } catch (_) { /* next */ }
+            const ok = await selectNativeOptionFast(item.el, options, logLabel, 2000);
+            if (ok) {
+                await page.waitForTimeout(400);
+                return true;
             }
             return false;
         }
@@ -1568,7 +1637,7 @@ async function fillOpenAiBillingDirect(page, address, fullName, baselineAmount =
     const countryCode = String(address.country || 'US').trim().toUpperCase() || 'US';
     const filled = { name: false, country: false, line1: false, city: false, postal: false, state: false };
 
-    const directWait = 2500;
+    const directWait = 800;
     console.log('  [Stripe] 税区优先：国家 → 州 → 邮编 → 街道/城市 → 姓名');
 
     const countryOptions = countryCode === 'PH'
@@ -1592,25 +1661,27 @@ async function fillOpenAiBillingDirect(page, address, fullName, baselineAmount =
     }
 
     if (filled.country) {
-        await page.waitForTimeout(1500);
+        await page.waitForTimeout(countryCode === 'US' ? 1500 : 400);
         await blurActiveBillingField(page);
-        await waitForCheckoutTaxRecalculation(page, { baselineAmount });
+        if (countryCode === 'US' && !skipTaxFreeForRegion) {
+            await waitForCheckoutTaxRecalculation(page, { baselineAmount });
+        }
         // 国家切换后，页面可能仍保留旧国家的城市/邮编/街道；强制清空再填，
         // 避免出现“菲律宾街道 + 美国城市/邮编”的混合地址。
         if (countryCode !== 'US') {
             for (const label of [/^city$/i, /^postal code$|^zip/i, /^address line 1$|^street/i]) {
                 const field = page.getByLabel(label).first();
-                if (await field.isVisible({ timeout: 800 }).catch(() => false)) {
+                if ((await field.count()) > 0 && await field.isVisible({ timeout: 300 }).catch(() => false)) {
                     await field.fill('').catch(() => {});
                 }
             }
-            await page.waitForTimeout(400);
+            await page.waitForTimeout(250);
         }
-        const line1Deadline = Date.now() + 10000;
+        const line1Deadline = Date.now() + 4000;
         while (Date.now() < line1Deadline) {
             const line1Input = await locateBillingLine1Input(page).catch(() => null);
             if (line1Input) break;
-            await page.waitForTimeout(400);
+            await page.waitForTimeout(300);
         }
     }
 
@@ -1623,7 +1694,9 @@ async function fillOpenAiBillingDirect(page, address, fullName, baselineAmount =
     );
     if (filled.state) {
         await blurActiveBillingField(page);
-        await waitForCheckoutTaxRecalculation(page, { baselineAmount });
+        if (countryCode === 'US' && !skipTaxFreeForRegion) {
+            await waitForCheckoutTaxRecalculation(page, { baselineAmount });
+        }
     }
 
     filled.postal = await fillFirstVisibleSelector(
@@ -1635,7 +1708,9 @@ async function fillOpenAiBillingDirect(page, address, fullName, baselineAmount =
     );
     if (filled.postal) {
         await blurActiveBillingField(page);
-        await waitForCheckoutTaxRecalculation(page, { baselineAmount });
+        if (countryCode === 'US' && !skipTaxFreeForRegion) {
+            await waitForCheckoutTaxRecalculation(page, { baselineAmount });
+        }
     }
 
     filled.line1 = await fillBillingLine1Strict(page, address.line1);
@@ -1859,7 +1934,8 @@ async function selectBillingCountry(page, optionLabels) {
         page,
         OPENAI_BILLING_FIELD_SELECTORS.country,
         optionLabels,
-        '国家'
+        '国家',
+        800
     );
     if (ok) return true;
 
@@ -1887,7 +1963,8 @@ async function selectBillingState(page, stateFullName, stateRaw) {
         page,
         OPENAI_BILLING_FIELD_SELECTORS.state,
         options,
-        '州/省'
+        '州/省',
+        800
     );
     if (ok) return true;
 
@@ -1933,10 +2010,14 @@ async function fillBillingByDomOrder(page, fullName, address, stateFullName) {
         const isSelectLike = tag === 'select' || role === 'combobox';
 
         if (!countryDone && isSelectLike && !result.country) {
+            const code = String(address.country || 'US').trim().toUpperCase() || 'US';
+            const countryOpts = code === 'PH'
+                ? ['Philippines', '菲律宾', 'PH']
+                : ['United States', '美国', 'US', code];
             const ok = await selectBillingComboboxItem(
                 page,
                 item,
-                ['United States', '美国', 'US'],
+                countryOpts,
                 '国家'
             );
             if (ok) {
@@ -2013,7 +2094,9 @@ async function fillOpenAiCheckoutBilling(page, address, fullName) {
         );
     }
 
-    if (await isOpenAiBillingFormComplete(page)) {
+    const targetCountry = String(address.country || 'US').trim().toUpperCase() || 'US';
+
+    if (await isOpenAiBillingFormComplete(page, {}, targetCountry)) {
         console.log('  [Stripe] ✅ 账单表单已完整，跳过重复填写');
         const taxCheck = await ensureCheckoutTaxFreeAmount(page, address, baselineAmount);
         if (!taxCheck.ok) {
@@ -2036,10 +2119,10 @@ async function fillOpenAiCheckoutBilling(page, address, fullName) {
 
     await focusOpenAiBillingSection(page);
     filled = await fillOpenAiBillingDirect(page, address, fullName, baselineAmount);
-    filled = await syncFilledFlags(page, filled);
+    filled = await syncFilledFlags(page, filled, targetCountry);
     await dismissAddressAutocomplete(page);
 
-    if (await isOpenAiBillingFormComplete(page, filled)) {
+    if (await isOpenAiBillingFormComplete(page, filled, targetCountry)) {
         console.log('  [Stripe] ✅ 账单地址校验通过（直连填写）');
         const taxCheck = await ensureCheckoutTaxFreeAmount(page, address, baselineAmount);
         if (!taxCheck.ok) {
@@ -2052,7 +2135,7 @@ async function fillOpenAiCheckoutBilling(page, address, fullName) {
         };
     }
 
-    let status = getBillingFieldStatus(await readBillingInputValues(page), filled);
+    let status = getBillingFieldStatus(await readBillingInputValues(page), filled, targetCountry);
     let missing = listBillingMissing(status);
 
     if (missing.length > 0) {
@@ -2062,7 +2145,7 @@ async function fillOpenAiCheckoutBilling(page, address, fullName) {
             filled.name = await fillBillingFullNameStrict(page, fullName);
         }
         if (!status.country) {
-            const fallbackCountry = String(address.country || 'US').trim().toUpperCase() || 'US';
+            const fallbackCountry = targetCountry;
             const fallbackCountryLabels = fallbackCountry === 'PH'
                 ? ['Philippines', '菲律宾', 'PH']
                 : ['United States', '美国', 'US', fallbackCountry];
@@ -2077,7 +2160,7 @@ async function fillOpenAiCheckoutBilling(page, address, fullName) {
             console.log('  [Stripe] 街道地址仍失败，尝试 section-meta 兜底...');
             const sectionFilled = await fillOpenAiBillingBySectionMeta(page, address, fullName);
             filled.line1 = filled.line1 || sectionFilled.line1;
-            filled = await syncFilledFlags(page, filled);
+            filled = await syncFilledFlags(page, filled, targetCountry);
         }
         if (!status.city) {
             filled.city = await fillBillingControl(page, [/^city$/i, /^城市$/i], address.city, '城市');
@@ -2093,11 +2176,11 @@ async function fillOpenAiCheckoutBilling(page, address, fullName) {
         if (!status.state) {
             filled.state = await selectBillingState(page, stateFullName, address.state);
         }
-        filled = await syncFilledFlags(page, filled);
+        filled = await syncFilledFlags(page, filled, targetCountry);
         await dismissAddressAutocomplete(page);
     }
 
-    status = getBillingFieldStatus(await readBillingInputValues(page), filled);
+    status = getBillingFieldStatus(await readBillingInputValues(page), filled, targetCountry);
     missing = listBillingMissing(status);
 
     if (missing.length > 0) {
@@ -2136,6 +2219,7 @@ async function readControlValue(item) {
     const tag = String(item.meta?.tag || '').toLowerCase();
     if (tag === 'select') {
         return String(await item.el.evaluate((node) => {
+            if (!node.value) return '';
             const opt = node.options?.[node.selectedIndex];
             return opt ? opt.textContent.trim() : (node.value || '');
         }).catch(() => '')).trim();
@@ -2182,8 +2266,9 @@ async function readBillingInputValues(page) {
         for (const pat of labelPatterns) {
             try {
                 const el = page.getByLabel(pat).first();
-                if (!(await el.isVisible({ timeout: 250 }).catch(() => false))) continue;
-                const val = String(await el.inputValue({ timeout: 800 }).catch(() => '')).trim();
+                if ((await el.count()) === 0) continue;
+                if (!(await el.isVisible({ timeout: 200 }).catch(() => false))) continue;
+                const val = String(await el.inputValue({ timeout: 500 }).catch(() => '')).trim();
                 if (val) {
                     result[key] = val;
                     break;
@@ -2194,8 +2279,9 @@ async function readBillingInputValues(page) {
         for (const pat of placeholderPatterns) {
             try {
                 const el = page.getByPlaceholder(pat).first();
-                if (!(await el.isVisible({ timeout: 250 }).catch(() => false))) continue;
-                const val = String(await el.inputValue({ timeout: 800 }).catch(() => '')).trim();
+                if ((await el.count()) === 0) continue;
+                if (!(await el.isVisible({ timeout: 200 }).catch(() => false))) continue;
+                const val = String(await el.inputValue({ timeout: 500 }).catch(() => '')).trim();
                 if (val) {
                     result[key] = val;
                     break;
@@ -2213,7 +2299,9 @@ async function readBillingInputValues(page) {
         if (result[key]) continue;
         for (const sel of selectors) {
             try {
-                const val = String(await page.locator(sel).first().inputValue({ timeout: 500 }).catch(() => '')).trim();
+                const el = page.locator(sel).first();
+                if ((await el.count()) === 0) continue;
+                const val = String(await el.inputValue({ timeout: 400 }).catch(() => '')).trim();
                 if (val) {
                     result[key] = val;
                     break;
@@ -2231,8 +2319,19 @@ async function readBillingInputValues(page) {
     return result;
 }
 
-function getBillingFieldStatus(actual, filled = {}) {
-    const countryOk = /united states|^us$/i.test(actual.country || '');
+function matchesTargetBillingCountry(actualCountry, targetCountry = 'US') {
+    const actual = String(actualCountry || '').trim();
+    if (!actual) return false;
+    const code = String(targetCountry || 'US').trim().toUpperCase() || 'US';
+    if (code === 'US') return /united states|美国|^us$/i.test(actual);
+    if (code === 'PH') return /philippines|菲律宾|^ph$/i.test(actual);
+    if (code === 'SG') return /singapore|新加坡|^sg$/i.test(actual);
+    if (code === 'MY') return /malaysia|马来西亚|^my$/i.test(actual);
+    return actual.toUpperCase() === code;
+}
+
+function getBillingFieldStatus(actual, filled = {}, targetCountry = 'US') {
+    const countryOk = matchesTargetBillingCountry(actual.country, targetCountry);
     return {
         name: Boolean(actual.name) || Boolean(filled.name),
         line1: Boolean(actual.line1) || Boolean(filled.line1),
@@ -2255,20 +2354,20 @@ function listBillingMissing(status) {
     return missing;
 }
 
-async function syncFilledFlags(page, filled) {
+async function syncFilledFlags(page, filled, targetCountry = 'US') {
     const actual = await readBillingInputValues(page);
     if (actual.name) filled.name = true;
     if (actual.line1) filled.line1 = true;
     if (actual.city) filled.city = true;
     if (actual.postal) filled.postal = true;
     if (actual.state) filled.state = true;
-    if (/united states|^us$/i.test(actual.country || '')) filled.country = true;
+    if (matchesTargetBillingCountry(actual.country, targetCountry)) filled.country = true;
     return filled;
 }
 
-async function isOpenAiBillingFormComplete(page, filled = {}) {
+async function isOpenAiBillingFormComplete(page, filled = {}, targetCountry = 'US') {
     const values = await readBillingInputValues(page);
-    const status = getBillingFieldStatus(values, filled);
+    const status = getBillingFieldStatus(values, filled, targetCountry);
     return listBillingMissing(status).length === 0;
 }
 
@@ -2906,5 +3005,8 @@ module.exports = {
     estimateTaxFreeAmount,
     waitForCheckoutTaxRecalculation,
     ensureCheckoutTaxFreeAmount,
-    captureCheckoutDueAmount
+    captureCheckoutDueAmount,
+    selectNativeOptionFast,
+    matchesTargetBillingCountry,
+    getBillingFieldStatus
 };

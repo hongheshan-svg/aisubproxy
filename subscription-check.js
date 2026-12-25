@@ -3,6 +3,7 @@
 const axios = require('axios');
 const { request: playwrightRequest } = require('playwright');
 const { extractProfileFromToken } = require('./session-auth');
+const { buildSessionApiHeaders } = require('./session-environment');
 const { preparePlaywrightProxy } = require('./playwright-proxy');
 
 const CHECK_V4_BASE = 'https://chatgpt.com/backend-api/accounts/check/v4-2023-04-27';
@@ -148,7 +149,7 @@ function formatBoolean(value) {
     return '—';
 }
 
-function buildCheckHeaders(accessToken) {
+function buildCheckHeaders(accessToken, clientEnv = null) {
     return {
         Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json, text/plain, */*',
@@ -161,7 +162,8 @@ function buildCheckHeaders(accessToken) {
         'Sec-Fetch-Site': 'same-origin',
         'sec-ch-ua': '"Chromium";v="136", "Google Chrome";v="136", "Not.A/Brand";v="99"',
         'sec-ch-ua-mobile': '?0',
-        'sec-ch-ua-platform': '"Windows"'
+        'sec-ch-ua-platform': '"Windows"',
+        ...buildSessionApiHeaders(clientEnv)
     };
 }
 
@@ -314,7 +316,23 @@ async function fetchAccountCheckWithAxios(accessToken, timezoneOffsetMin = 0) {
     return { status: response.status, data: response.data, via: 'axios' };
 }
 
-async function fetchAccountCheck(accessToken, timezoneOffsetMin = 0) {
+async function fetchAccountCheck(accessToken, timezoneOffsetMin = 0, options = {}) {
+    if (options.requestContext && typeof options.requestContext.get === 'function') {
+        const url = buildCheckUrl(timezoneOffsetMin);
+        const response = await options.requestContext.get(url, {
+            headers: buildCheckHeaders(accessToken, options.clientEnv),
+            timeout: 20000
+        });
+        const status = response.status();
+        let data;
+        try {
+            data = await response.json();
+        } catch (_) {
+            data = await response.text().catch(() => '');
+        }
+        return { status, data, via: 'context' };
+    }
+
     let lastError = null;
 
     try {
@@ -344,8 +362,26 @@ async function fetchAccountCheck(accessToken, timezoneOffsetMin = 0) {
     return lastError || { status: 502, data: 'unknown error', via: 'none' };
 }
 
-async function requestOpenAiJson(accessToken, { method = 'GET', url, body = null }) {
-    const headers = buildCheckHeaders(accessToken);
+async function requestOpenAiJson(accessToken, { method = 'GET', url, body = null, requestContext = null, clientEnv = null }) {
+    const headers = buildCheckHeaders(accessToken, clientEnv);
+
+    if (requestContext && typeof requestContext.fetch === 'function') {
+        const response = await requestContext.fetch(url, {
+            method,
+            timeout: 20000,
+            headers: body != null ? { ...headers, 'Content-Type': 'application/json' } : headers,
+            data: body != null ? body : undefined
+        });
+        const status = response.status();
+        let data;
+        try {
+            data = await response.json();
+        } catch (_) {
+            data = await response.text().catch(() => '');
+        }
+        return { status, data, via: 'context' };
+    }
+
     const proxyValue = String(process.env.PROXY || '').trim();
     let lastError = null;
 
@@ -428,7 +464,9 @@ async function cancelAutoRenew(accessToken, options = {}) {
 
     const checkResult = await querySubscriptionBySession(token, {
         timezoneOffsetMin: options.timezoneOffsetMin,
-        email: options.email || profile.email || ''
+        email: options.email || profile.email || '',
+        requestContext: options.requestContext,
+        clientEnv: options.clientEnv
     });
     if (!checkResult.ok) {
         return checkResult;
@@ -463,7 +501,9 @@ async function cancelAutoRenew(accessToken, options = {}) {
         response = await requestOpenAiJson(token, {
             method: 'POST',
             url: CANCEL_SUBSCRIPTION_URL,
-            body: { account_id: accountId }
+            body: { account_id: accountId },
+            requestContext: options.requestContext,
+            clientEnv: options.clientEnv
         });
     } catch (error) {
         return {
@@ -494,7 +534,9 @@ async function cancelAutoRenew(accessToken, options = {}) {
 
     const verify = await querySubscriptionBySession(token, {
         timezoneOffsetMin: options.timezoneOffsetMin,
-        email: options.email || profile.email || ''
+        email: options.email || profile.email || '',
+        requestContext: options.requestContext,
+        clientEnv: options.clientEnv
     });
 
     return {
@@ -652,7 +694,10 @@ async function querySubscriptionBySession(accessToken, options = {}) {
 
     let response;
     try {
-        response = await fetchAccountCheck(token, options.timezoneOffsetMin);
+        response = await fetchAccountCheck(token, options.timezoneOffsetMin, {
+            requestContext: options.requestContext,
+            clientEnv: options.clientEnv
+        });
     } catch (error) {
         return {
             ok: false,

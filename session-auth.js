@@ -362,6 +362,27 @@ function collectCookieSpecs(sessionData, sessionJson) {
 
 async function verifyRealSessionApi(context) {
     const probe = await prepareBrowserPage(await context.newPage());
+    let serverClearedSession = false;
+    const onResponse = (resp) => {
+        try {
+            if (new URL(resp.url()).origin !== CHATGPT_ORIGIN) return;
+        } catch (_) {
+            return;
+        }
+        if (typeof resp.headersArray !== 'function') return;
+        resp.headersArray().then((list) => {
+            for (const h of list) {
+                if (String(h.name || '').toLowerCase() !== 'set-cookie') continue;
+                const parsed = parseSetCookieLine(h.value);
+                if (parsed && isSessionTokenCookieName(parsed.name) && parsed.cleared) {
+                    serverClearedSession = true;
+                }
+            }
+        }).catch(() => {});
+    };
+    if (typeof probe.on === 'function') {
+        probe.on('response', onResponse);
+    }
     try {
         // Cloudflare 对“首次直接访问 /api/auth/session”会返回空 403；
         // 先打开一次首页（即使首页本身 403）拿 cf_clearance，再查 session 即可 200。
@@ -399,14 +420,22 @@ async function verifyRealSessionApi(context) {
             };
         }
         const snippet = String(bodyText || '').replace(/\s+/g, ' ').slice(0, 120);
+        if (serverClearedSession) {
+            console.warn('[Session] 访问首页时服务端通过 Set-Cookie 清除了 session-token（疑似跨 IP 风控登出或 Cookie 已失效）');
+        }
+        const clearNote = serverClearedSession ? '，且服务端已清除该 Cookie（疑似跨 IP 风控登出或原会话已撤销）' : '';
         return {
             ok: false,
             status,
-            error: `session-token 未被 ChatGPT 接受（/api/auth/session 无用户信息，HTTP ${status}${snippet ? `，响应: ${snippet}` : ''}）`
+            cleared: serverClearedSession,
+            error: `session-token 未被 ChatGPT 接受（/api/auth/session 无用户信息，HTTP ${status}${snippet ? `，响应: ${snippet}` : ''}${clearNote}）`
         };
     } catch (err) {
         return { ok: false, error: `无法验证 session Cookie: ${err.message}` };
     } finally {
+        if (typeof probe.off === 'function') {
+            probe.off('response', onResponse);
+        }
         await probe.close().catch(() => {});
     }
 }

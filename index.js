@@ -4,7 +4,8 @@ const { openApiCheckout } = require('./chatgpt');
 const { ensureCardPaymentTabSelected, uncheckSavePaymentDetails } = require('./stripe-payment');
 const store = require('./mysql-store');
 const { getRegionConfig, getRegionBrowserProfile } = require('./region-config');
-const { installChatGptSession, bootstrapChatGptSession } = require('./session-auth');
+const { installChatGptSession, bootstrapChatGptSession, CHATGPT_ORIGIN } = require('./session-auth');
+const { cancelRenewalAfterActivation } = require('./auto-cancel-renewal');
 const { connectTaskBrowser, applyCdpEnv, closeTaskBrowser } = require('./browser-runtime');
 const { preparePlaywrightProxy } = require('./playwright-proxy');
 const { lookupIpGeo, localeForCountry, maskIp } = require('./ip-geo');
@@ -454,7 +455,7 @@ async function run() {
 
         // API 与网页升级两条路径共用此关卡，调试和正式任务都必须进入新卡表单。
         await ensureCardPaymentTabSelected(page);
-        await uncheckSavePaymentDetails(page, 4000);
+        await uncheckSavePaymentDetails(page, 1500);
         console.log('CARD_ENTRY_READY');
 
         if (debugOnly) {
@@ -505,6 +506,39 @@ async function run() {
             console.log("PAYMENT_SUCCESS");
             for (const screenshotPath of paymentResult.screenshots || []) {
                 console.log(`SUCCESS_SCREENSHOT: ${screenshotPath}`);
+            }
+
+            // 在关闭已登录浏览器会话前，用刷新后的最新 accessToken + 同代理上下文直接关闭自动续费
+            try {
+                const fetchFreshSessionToken = async () => {
+                    try {
+                        const resp = await context.request.get(`${CHATGPT_ORIGIN}/api/auth/session`, { timeout: 15000 });
+                        if (!resp.ok()) return '';
+                        const live = await resp.json().catch(() => null);
+                        return String(live?.accessToken || '').trim();
+                    } catch (_) {
+                        return '';
+                    }
+                };
+                const freshToken = (await fetchFreshSessionToken())
+                    || loginInfo.session?.accessToken
+                    || CONFIG.chatgptToken;
+                const cancelResult = await cancelRenewalAfterActivation(freshToken, {
+                    email: loginInfo.email || email || '',
+                    accountId: requestEnv?.accountId || '',
+                    requestContext: context.request,
+                    clientEnv: requestEnv,
+                    refreshToken: fetchFreshSessionToken,
+                    log: (msg) => console.warn(`[AutoCancel] ${msg}`),
+                    delays: [2000, 6000, 12000, 20000]
+                });
+                if (cancelResult.ok) {
+                    console.log('AUTO_RENEWAL_CANCELLED');
+                } else {
+                    console.warn(`AUTO_RENEWAL_CANCEL_FAILED: ${cancelResult.error || '未知错误'}`);
+                }
+            } catch (cancelErr) {
+                console.warn(`AUTO_RENEWAL_CANCEL_FAILED: ${cancelErr.message}`);
             }
         } else {
             const errorMsg = paymentResult.error || '支付失败（未知原因）';

@@ -3623,6 +3623,9 @@ function spawnActivationWorker({ task, token, sessionRaw, cdk, cdkDetails, clien
                 const runtimeEnv = {
                     ...process.env,
                     ...hcaptchaEnv,
+                    // 多用户自助兑换禁用服务端全局 Cookie 兜底，防止所有订单串用同一账号或过期 Cookie
+                    CHATGPT_SESSION_COOKIE: '',
+                    CHATGPT_SESSION_TOKEN: '',
                     JOB_KEY: task.jobKey,
                     CHATGPT_TOKEN: token,
                     CHATGPT_SESSION_JSON: String(sessionRaw || '').startsWith('{') ? sessionRaw : '',
@@ -3844,11 +3847,22 @@ function spawnActivationWorker({ task, token, sessionRaw, cdk, cdkDetails, clien
             }
             // The CDK stays consumed only when the payment succeeded.
             if (!shouldRollbackCdk) {
-                await finishRenewalCancellation({
-                    jobKey: task.jobKey, token, cdk,
-                    email: accountEmail,
-                    message: outcomeMessage || '激活成功'
-                });
+                const workerCancelled = String(finalRun?.output || '').includes('AUTO_RENEWAL_CANCELLED');
+                if (workerCancelled) {
+                    const note = '已关闭自动续费';
+                    logTask(task.jobKey, `${note}（浏览器会话内完成）`);
+                    await store.updateTaskLog(task.jobKey, {
+                        status: 'success',
+                        message: `${outcomeMessage || '激活成功'}；${note}`.slice(0, 255),
+                        cdkCode: cdk
+                    }).catch((err) => logTask(task.jobKey, `自动续费结果写入失败: ${err.message}`, 'warn'));
+                } else {
+                    await finishRenewalCancellation({
+                        jobKey: task.jobKey, token, cdk,
+                        email: accountEmail,
+                        message: outcomeMessage || '激活成功'
+                    });
+                }
             }
             releaseForegroundSlot(task.jobKey);
             if (getTotalActiveJobs() === 0) {

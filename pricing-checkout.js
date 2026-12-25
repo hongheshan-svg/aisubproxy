@@ -41,14 +41,25 @@ const REGION_CURRENT_COUNTRY_HINTS = {
     MY: [/Malaysia|马来西亚/i]
 };
 
-const SKIP_REGION_BUTTON_TEXT = /^(Upgrade|Personal|Business|Free|Plus|Pro|Subscribe|Close|Your current plan|升级|订阅|关闭)$/i;
+const SKIP_REGION_BUTTON_TEXT = /^(Upgrade|Personal|Business|Free|Go|Plus|Pro|Pro\s*100|Pro\s*200|Pro\s*500|Start now|See all plans|Subscribe|Close|Your current plan|升级|订阅|关闭)$/i;
+
+const PLAN_ACTION_BUTTON_RE = /^(?:Start now|Buy now|Upgrade to (?:Plus|Pro)|Get (?:Plus|Pro)|Subscribe to (?:Plus|Pro)|Upgrade|升级至\s*(?:Plus|Pro)|立即购买|立即升级|订阅)$/i;
+
+const PRO_TIER_RADIO_PATTERNS = {
+    pro_5x: /^Pro\s*100$/i,
+    pro_20x: /^Pro\s*200$/i,
+    pro_500: /^Pro\s*500$/i
+};
+
+const PRO_PLAN_TYPES = new Set(['pro_5x', 'pro_20x', 'pro_500']);
 
 const PLAN_UPGRADE_PATTERNS = {
-    // 新版定价页 Plus 卡片按钮文案已改为 “Buy now”，旧文案保留兼容；
-    // Pro 不放全局 Buy now，避免误点 Plus 卡片，Pro 走卡片内范围匹配
+    // 不把通用 Start now / Buy now 放全局匹配，防止展开 See all plans 后误点 Go (₱300) 卡片；
+    // Start now 统一走卡片内范围匹配。
     plus: [/升级至\s*Plus/i, /Upgrade to Plus/i, /Get Plus/i, /Subscribe to Plus/i, /^Buy now$/i, /^Upgrade$/i, /^立即购买$/, /^立即升级$/, /^订阅$/],
     pro_5x: [/升级至\s*Pro/i, /Upgrade to Pro/i, /Get Pro/i, /^Upgrade$/i],
-    pro_20x: [/升级至\s*Pro/i, /Upgrade to Pro/i, /Get Pro/i, /^Upgrade$/i]
+    pro_20x: [/升级至\s*Pro/i, /Upgrade to Pro/i, /Get Pro/i, /^Upgrade$/i],
+    pro_500: []
 };
 
 function normalizeOptionText(text) {
@@ -61,17 +72,20 @@ function matchesCountryLabel(text, labels) {
 }
 
 async function isBusinessTabActive(page) {
-    const businessTab = page.getByRole('tab', { name: /^Business$/i }).first();
-    if (await businessTab.isVisible({ timeout: 800 }).catch(() => false)) {
-        const selected = await businessTab.getAttribute('aria-selected').catch(() => null);
-        const state = await businessTab.getAttribute('data-state').catch(() => null);
-        if (selected === 'true' || state === 'active') {
-            return true;
+    for (const role of ['radio', 'tab']) {
+        const businessControl = page.getByRole(role, { name: /^Business$/i }).first();
+        if (await businessControl.isVisible({ timeout: 600 }).catch(() => false)) {
+            const checked = await businessControl.getAttribute('aria-checked').catch(() => null);
+            const selected = await businessControl.getAttribute('aria-selected').catch(() => null);
+            const state = await businessControl.getAttribute('data-state').catch(() => null);
+            if (checked === 'true' || selected === 'true' || state === 'active') {
+                return true;
+            }
         }
     }
 
     const businessCard = await page.getByText(/ChatGPT Business/i).first().isVisible({ timeout: 800 }).catch(() => false);
-    const plusCard = await page.getByText(/^ChatGPT Plus$/i).first().isVisible({ timeout: 500 }).catch(() => false);
+    const plusCard = await page.getByText(/^(?:ChatGPT )?Plus$/i).first().isVisible({ timeout: 500 }).catch(() => false);
     return businessCard && !plusCard;
 }
 
@@ -80,32 +94,33 @@ async function isPersonalPlanView(page) {
         return false;
     }
 
-    // 新版定价页 Plus 卡片按钮是 “Buy now”，旧逻辑只认 Upgrade/Subscribe，导致反复点击 Personal
-    const plusCard = await page.locator('[role="dialog"]').locator('div').filter({
+    // 新版定价页 Personal/Business 为 role="radio" (aria-checked)，旧版为 role="tab" (aria-selected)
+    for (const role of ['radio', 'tab']) {
+        const personalControl = page.getByRole(role, { name: /^(?:Personal|个人)$/i }).first();
+        if (await personalControl.isVisible({ timeout: 600 }).catch(() => false)) {
+            const checked = await personalControl.getAttribute('aria-checked').catch(() => null);
+            const selected = await personalControl.getAttribute('aria-selected').catch(() => null);
+            const state = await personalControl.getAttribute('data-state').catch(() => null);
+            if (checked === 'true' || selected === 'true' || state === 'active') {
+                return true;
+            }
+        }
+    }
+
+    const plusCard = await page.locator('div').filter({
         hasText: /ChatGPT Plus|^Plus$/
     }).filter({
-        has: page.getByRole('button', { name: /Upgrade|升级|Subscribe|Get|Buy now|立即购买/i })
-    }).first().isVisible({ timeout: 1000 }).catch(() => false);
+        has: page.getByRole('button', { name: /Start now|Buy now|Upgrade|升级|Subscribe|Get|立即购买/i })
+    }).first().isVisible({ timeout: 800 }).catch(() => false);
 
     if (plusCard) {
         return true;
     }
 
-    // 个人/商业切换本身就是 tab：Personal 已选中即可认定在个人视图
-    const personalTab = page.getByRole('tab', { name: /^Personal$/i }).first();
-    const personalTabVisible = await personalTab.isVisible({ timeout: 500 }).catch(() => false);
-    if (personalTabVisible) {
-        const selected = await personalTab.getAttribute('aria-selected').catch(() => null);
-        const state = await personalTab.getAttribute('data-state').catch(() => null);
-        if (selected === 'true' || state === 'active') {
-            return true;
-        }
-    }
-
-    const plusTitle = await page.getByText(/^ChatGPT Plus$/i).first().isVisible({ timeout: 800 }).catch(() => false);
-    const plusBtn = await page.getByRole('button', { name: /Upgrade to Plus|升级至\s*Plus|Get Plus|Subscribe to Plus|Buy now/i })
+    const plusTitle = await page.getByText(/^ChatGPT Plus$/i).first().isVisible({ timeout: 600 }).catch(() => false);
+    const plusBtn = await page.getByRole('button', { name: /Start now|Upgrade to Plus|升级至\s*Plus|Get Plus|Subscribe to Plus|Buy now/i })
         .first()
-        .isVisible({ timeout: 800 })
+        .isVisible({ timeout: 600 })
         .catch(() => false);
     return plusTitle || plusBtn;
 }
@@ -132,11 +147,12 @@ async function switchToPersonalPlans(page) {
     }
 
     const personalCandidates = [
+        () => page.getByRole('radio', { name: /^Personal$/i }).first(),
+        () => page.getByRole('radio', { name: /^个人$/ }).first(),
         () => page.getByRole('tab', { name: /^Personal$/i }).first(),
         () => page.getByRole('tab', { name: /^个人$/ }).first(),
         () => page.getByRole('button', { name: /^Personal$/i }).first(),
         () => page.getByRole('button', { name: /^个人$/ }).first(),
-        () => page.getByRole('radio', { name: /^Personal$/i }).first(),
         () => page.locator('[role="tablist"] [role="tab"]').filter({ hasText: /^Personal$/i }).first(),
         () => page.locator('button').filter({ hasText: /^Personal$/ }).first(),
         () => page.locator('[role="dialog"]').getByText('Personal', { exact: true }).first(),
@@ -147,9 +163,10 @@ async function switchToPersonalPlans(page) {
         try {
             const el = getLocator();
             if (await el.isVisible({ timeout: 1200 })) {
+                const checked = await el.getAttribute('aria-checked').catch(() => null);
                 const selected = await el.getAttribute('aria-selected').catch(() => null);
                 const pressed = await el.getAttribute('aria-pressed').catch(() => null);
-                if (selected === 'true' || pressed === 'true') {
+                if (checked === 'true' || selected === 'true' || pressed === 'true') {
                     console.log('✅ [步骤] Personal 标签已选中');
                     return;
                 }
@@ -592,7 +609,11 @@ async function pageShowsCurrency(page, regionCode) {
 async function waitForPricingPage(page, timeout = 60000) {
     await page.goto(PRICING_URL, { waitUntil: 'domcontentloaded', timeout });
     await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {});
-    await page.waitForTimeout(2500);
+    await page.getByText(/Upgrade your plan|升级你的套餐|See all plans|Start now|Buy now/i)
+        .first()
+        .waitFor({ state: 'visible', timeout: 15000 })
+        .catch(() => {});
+    await page.waitForTimeout(1500);
 
     await clearHumanVerification(page, { phase: 'pricing-page', maxWaitMs: 120000 });
 
@@ -603,6 +624,118 @@ async function waitForPricingPage(page, timeout = 60000) {
         throw new Error(`定价页打开失败，当前 URL: ${url}`);
     }
     console.log('✅ [步骤] 已打开 ChatGPT 定价页 (#pricing)');
+}
+
+/**
+ * 新版 #pricing 默认只展示 Free 和 Plus，需要点击 "See all plans" 才会展开 Go 和 Pro 档位。
+ */
+async function expandAllPlansIfNeeded(page) {
+    const seeAll = page.getByRole('button', { name: /See all plans|查看所有套餐|查看全部套餐/i }).first();
+    const appeared = await seeAll.waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false);
+    if (!appeared) {
+        return false;
+    }
+    await seeAll.scrollIntoViewIfNeeded().catch(() => {});
+    await seeAll.click({ timeout: 10000 });
+    await page.getByRole('radio', { name: /^Pro\s*(?:100|200|500)$/i })
+        .first()
+        .waitFor({ state: 'visible', timeout: 8000 })
+        .catch(() => {});
+    await page.waitForTimeout(800);
+    console.log('✅ [步骤] 已展开全部套餐 (See all plans)');
+    return true;
+}
+
+/**
+ * 从套餐卡片内锚点（如 Pro 100/200/500 单选或 Plus 标题）向上找到包含唯一升级按钮的卡片并点击，
+ * 避免展开 See all plans 后误点 Go (₱300) 或其它档位卡片的同名 "Start now" 按钮。
+ */
+async function clickActionButtonNearAnchor(anchorLocator) {
+    const handle = await anchorLocator.evaluateHandle((anchor, patternSource) => {
+        const re = new RegExp(patternSource, 'i');
+        let node = anchor;
+        for (let depth = 0; depth < 12 && node; depth += 1) {
+            const buttons = [...node.querySelectorAll('button')].filter((btn) => {
+                if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') return false;
+                if (btn.getAttribute('role') === 'radio' || btn.getAttribute('role') === 'tab') return false;
+                const text = (btn.innerText || btn.textContent || '').replace(/\s+/g, ' ').trim();
+                return re.test(text);
+            });
+            if (buttons.length === 1) {
+                return buttons[0];
+            }
+            if (buttons.length > 1) {
+                return null;
+            }
+            node = node.parentElement;
+        }
+        return null;
+    }, PLAN_ACTION_BUTTON_RE.source);
+
+    const btnElement = handle.asElement();
+    if (!btnElement) {
+        await handle.dispose().catch(() => {});
+        return false;
+    }
+    try {
+        await btnElement.scrollIntoViewIfNeeded().catch(() => {});
+        await btnElement.click({ timeout: 10000 });
+        return true;
+    } finally {
+        await handle.dispose().catch(() => {});
+    }
+}
+
+/**
+ * 在新版 #pricing 页面选择 Pro 100 / Pro 200 / Pro 500 单选档位并点击 Pro 卡片内的 Start now 按钮。
+ */
+async function clickProTierUpgrade(page, plan) {
+    const radioPattern = PRO_TIER_RADIO_PATTERNS[plan];
+    if (!radioPattern) {
+        return false;
+    }
+    await expandAllPlansIfNeeded(page);
+
+    const radio = page.getByRole('radio', { name: radioPattern }).first();
+    const visible = await radio.waitFor({ state: 'visible', timeout: 6000 }).then(() => true).catch(() => false);
+    if (!visible) {
+        return false;
+    }
+
+    await radio.scrollIntoViewIfNeeded().catch(() => {});
+    await radio.click({ timeout: 10000 });
+    await page.waitForTimeout(600);
+
+    const checked = await radio.getAttribute('aria-checked').catch(() => null);
+    if (checked !== 'true') {
+        throw new Error(`未能确认选中 ${plan} 单选档位 (${radioPattern})`);
+    }
+    console.log(`✅ [步骤] 已选中 Pro 档位: ${radioPattern}`);
+
+    if (await clickActionButtonNearAnchor(radio)) {
+        console.log(`✅ [步骤] 已点击 Pro 卡片升级按钮 (${plan})`);
+        return true;
+    }
+    throw new Error(`已选中 ${plan} 档位，但未找到对应的 Pro 卡片升级按钮`);
+}
+
+/**
+ * 在新版 #pricing 页面精准点击 Plus 卡片内的 Start now / Buy now / Upgrade 按钮（避免误点 Go）。
+ */
+async function clickPlusCardUpgrade(page) {
+    const headingCandidates = [
+        page.getByText(/^ChatGPT Plus$/i).first(),
+        page.getByText(/^Plus$/).first()
+    ];
+    for (const heading of headingCandidates) {
+        if (await heading.isVisible({ timeout: 2000 }).catch(() => false)) {
+            if (await clickActionButtonNearAnchor(heading)) {
+                console.log('✅ [步骤] 已点击 Plus 卡片升级按钮');
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 /**
@@ -669,13 +802,36 @@ async function selectPricingRegion(page, regionCode) {
  */
 async function clickPlanUpgrade(page, planType) {
     const plan = String(planType || 'plus').toLowerCase();
-    if (plan === 'pro_500') throw new Error('Pro 500 必须使用已确认的 Checkout API 套餐，禁止通用 Pro 按钮回退');
     const patterns = PLAN_UPGRADE_PATTERNS[plan] || PLAN_UPGRADE_PATTERNS.plus;
     console.log(`📦 [步骤] 正在点击升级按钮 (套餐: ${plan})...`);
 
+    if (!page || typeof page.getByRole !== 'function') {
+        if (plan === 'pro_500') {
+            throw new Error('Pro 500 未找到独立 Pro 500 档位按钮，禁止通用 Pro 按钮回退');
+        }
+        throw new Error(`未找到 ${plan} 套餐的升级按钮，请确认账号可升级且 Session 已登录`);
+    }
+
     await assertChatGptLoggedIn(page, '升级前');
     await switchToPersonalPlans(page);
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(800);
+
+    // 1. 新版 #pricing：Pro 100 / Pro 200 / Pro 500 先展开 See all plans 再精准勾选单选档位
+    if (PRO_PLAN_TYPES.has(plan)) {
+        if (await clickProTierUpgrade(page, plan)) {
+            return;
+        }
+        if (plan === 'pro_500') {
+            throw new Error('Pro 500 未找到独立 Pro 500 档位按钮，禁止通用 Pro 按钮回退');
+        }
+    }
+
+    // 2. 新版 #pricing：Plus 优先按 Plus 卡片范围精准点击（避免展开后误点 Go 的 Start now）
+    if (plan === 'plus') {
+        if (await clickPlusCardUpgrade(page)) {
+            return;
+        }
+    }
 
     for (const pattern of patterns) {
         try {
@@ -692,7 +848,7 @@ async function clickPlanUpgrade(page, planType) {
     const cardTitle = plan === 'plus' ? /ChatGPT Plus/i : /ChatGPT Pro/i;
     try {
         const card = page.locator('div').filter({ hasText: cardTitle }).filter({ has: page.getByRole('button') }).first();
-        const btn = card.getByRole('button').filter({ hasText: /升级|Upgrade|Subscribe|Get|Buy now|购买/i }).first();
+        const btn = card.getByRole('button').filter({ hasText: /Start now|升级|Upgrade|Subscribe|Get|Buy now|购买/i }).first();
         if (await btn.isVisible({ timeout: 3000 })) {
             await btn.scrollIntoViewIfNeeded().catch(() => {});
             await btn.click({ timeout: 10000 });
@@ -704,13 +860,13 @@ async function clickPlanUpgrade(page, planType) {
     if (plan === 'plus') {
         try {
             const plusCard = page.locator('div').filter({ has: page.getByText(/ChatGPT Plus|^Plus$/i) }).filter({
-                has: page.getByRole('button', { name: /^Upgrade$|^升级$|^Buy now$|^立即购买$/i })
+                has: page.getByRole('button', { name: /^Start now$|^Upgrade$|^升级$|^Buy now$|^立即购买$/i })
             }).first();
-            const upgradeBtn = plusCard.getByRole('button', { name: /^Upgrade$|^升级$|^Buy now$|^立即购买$/i }).first();
+            const upgradeBtn = plusCard.getByRole('button', { name: /^Start now$|^Upgrade$|^升级$|^Buy now$|^立即购买$/i }).first();
             if (await upgradeBtn.isVisible({ timeout: 3000 })) {
                 await upgradeBtn.scrollIntoViewIfNeeded().catch(() => {});
                 await upgradeBtn.click({ timeout: 10000 });
-                console.log('✅ [步骤] 已点击 Plus 卡片 Upgrade 按钮');
+                console.log('✅ [步骤] 已点击 Plus 卡片升级按钮');
                 return;
             }
         } catch (_) { /* fall through */ }
@@ -755,6 +911,28 @@ async function clickPlanUpgrade(page, planType) {
     throw new Error(`未找到 ${plan} 套餐的升级按钮，请确认账号可升级且 Session 已登录`);
 }
 
+async function verifyCheckoutPlanMatches(page, planType) {
+    const plan = String(planType || 'plus').toLowerCase();
+    const text = String(await page.textContent('body', { timeout: 5000 }).catch(() => '') || '').replace(/\s+/g, ' ');
+    if (!text) return;
+
+    if (plan === 'plus') {
+        if (/ChatGPT\s+Go\b/i.test(text) && !/ChatGPT\s+Plus\b/i.test(text)) {
+            throw new Error('打开的 Checkout 页面为 ChatGPT Go，与目标套餐 Plus 不符，已中止付款');
+        }
+        if (/ChatGPT\s+Pro\b/i.test(text) && !/ChatGPT\s+Plus\b/i.test(text)) {
+            throw new Error('打开的 Checkout 页面为 ChatGPT Pro，与目标套餐 Plus 不符，已中止付款');
+        }
+        return;
+    }
+
+    if (PRO_PLAN_TYPES.has(plan)) {
+        if ((/ChatGPT\s+Plus\b/i.test(text) || /ChatGPT\s+Go\b/i.test(text)) && !/ChatGPT\s+Pro\b/i.test(text)) {
+            throw new Error(`打开的 Checkout 页面不是 ChatGPT Pro，与目标套餐 ${plan} 不符，已中止付款`);
+        }
+    }
+}
+
 async function waitForCheckoutPage(page, timeout = 90000) {
     console.log('💳 [步骤] 等待跳转到 Checkout 配置套餐页...');
     const deadline = Date.now() + timeout;
@@ -790,16 +968,20 @@ async function openPricingCheckout(page, { region, planType }) {
     await selectPricingRegion(page, region);
     await clickPlanUpgrade(page, planType);
     const checkoutUrl = await waitForCheckoutPage(page);
+    await verifyCheckoutPlanMatches(page, planType);
     return checkoutUrl;
 }
 
 module.exports = {
     PRICING_URL,
+    PRO_TIER_RADIO_PATTERNS,
     openPricingCheckout,
     waitForPricingPage,
     selectPricingRegion,
     switchToPersonalPlans,
+    expandAllPlansIfNeeded,
     clickPlanUpgrade,
     waitForCheckoutPage,
+    verifyCheckoutPlanMatches,
     pageShowsTargetRegionPricing
 };

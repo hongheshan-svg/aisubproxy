@@ -177,9 +177,26 @@ function toPlaywrightCookie(spec) {
 
     const base = { name, value, secure, httpOnly, sameSite };
 
-    // __Host- / __Secure- 前缀：只能用 url，不能带 domain/path
-    if (name.startsWith('__Host-') || name.startsWith('__Secure-')) {
+    // __Host- 前缀按 RFC 6265bis 必须 host-only（无 Domain、Path=/、Secure），只能用 url
+    if (name.startsWith('__Host-')) {
         return { ...base, url: CHATGPT_COOKIE_URL };
+    }
+
+    // __Secure- 前缀仅要求 Secure=true，允许带 Domain（ChatGPT 的 session-token 为 Domain=.chatgpt.com）。
+    // 若强行按 host-only 注入，服务端轮换写入 Domain=.chatgpt.com 时无法覆盖旧值，
+    // 会产生双份同名 Cookie 导致 /api/auth/session 返回 {}。
+    if (name.startsWith('__Secure-')) {
+        if (spec.hostOnly === true) {
+            return { ...base, url: CHATGPT_COOKIE_URL };
+        }
+        if (!isSessionTokenCookieName(name) && !spec.domain) {
+            return { ...base, url: CHATGPT_COOKIE_URL };
+        }
+        const rawDomain = String(spec.domain || '.chatgpt.com').trim().toLowerCase() || '.chatgpt.com';
+        const bareDomain = rawDomain.replace(/^\./, '');
+        const domain = rawDomain.startsWith('.') ? rawDomain : `.${bareDomain}`;
+        const path = String(spec.path || '/').trim() || '/';
+        return { ...base, domain, path };
     }
 
     const hostOnly = spec.hostOnly === true;
@@ -195,12 +212,15 @@ function toPlaywrightCookieFallback(cookie) {
     if (!cookie?.name || !cookie?.value) {
         return null;
     }
-    const { name, value, secure, httpOnly, sameSite } = cookie;
+    const { name, value, httpOnly, sameSite } = cookie;
     if (name.startsWith('__Host-')) {
         return { name, value, path: '/', secure: true, httpOnly, sameSite, url: CHATGPT_COOKIE_URL };
     }
     if (name.startsWith('__Secure-')) {
-        return { name, value, domain: 'chatgpt.com', path: '/', secure: true, httpOnly, sameSite };
+        if (cookie.domain) {
+            return { name, value, secure: true, httpOnly, sameSite, url: CHATGPT_COOKIE_URL };
+        }
+        return { name, value, domain: '.chatgpt.com', path: '/', secure: true, httpOnly, sameSite };
     }
     return null;
 }

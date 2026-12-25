@@ -108,7 +108,25 @@ it('splits a 4768-character session into reversible secure cookies', () => {
     const chunks = expandSessionTokenCookies('s'.repeat(4768));
     expect(chunks.map(c => c.name)).toEqual(['__Secure-next-auth.session-token.0', '__Secure-next-auth.session-token.1']);
     expect(chunks.map(c => c.value).join('')).toBe('s'.repeat(4768));
-    expect(chunks.map(toPlaywrightCookie).every(c => c.secure && c.httpOnly)).toBe(true);
+    const pwCookies = chunks.map(toPlaywrightCookie);
+    expect(pwCookies.every(c => c.secure && c.httpOnly && c.domain === '.chatgpt.com' && c.path === '/' && !c.url)).toBe(true);
+});
+
+it('uses Domain=.chatgpt.com for __Secure- session-token while keeping __Host- cookies host-only', () => {
+    const single = toPlaywrightCookie({ name: '__Secure-next-auth.session-token', value: 'tok' });
+    expect(single).toMatchObject({ domain: '.chatgpt.com', path: '/', secure: true, httpOnly: true });
+    expect(single.url).toBeUndefined();
+
+    const explicitHostOnly = toPlaywrightCookie({ name: '__Secure-next-auth.session-token.0', value: 'tok', domain: 'chatgpt.com', hostOnly: true });
+    expect(explicitHostOnly).toMatchObject({ url: 'https://chatgpt.com', secure: true, httpOnly: true });
+    expect(explicitHostOnly.domain).toBeUndefined();
+
+    const callbackUrl = toPlaywrightCookie({ name: '__Secure-next-auth.callback-url', value: 'https://chatgpt.com' });
+    expect(callbackUrl).toMatchObject({ url: 'https://chatgpt.com', secure: true });
+
+    const csrf = toPlaywrightCookie({ name: '__Host-next-auth.csrf-token', value: 'csrf' });
+    expect(csrf).toMatchObject({ url: 'https://chatgpt.com', secure: true });
+    expect(csrf.domain).toBeUndefined();
 });
 
 function fakeContext(live = { accessToken: 'fresh-token', user: fixture().user }) {

@@ -236,6 +236,7 @@ async function uncheckSavePaymentDetails(page, timeout = 600) {
     const deadline = Date.now() + timeout;
 
     while (Date.now() < deadline) {
+        // 1) OpenAI custom checkout 主文档 checkbox
         const handle = await page.evaluateHandle(() => {
             const input = document.querySelector('input[name="save_payment_method_for_reuse"]');
             if (!input) return null;
@@ -276,6 +277,29 @@ async function uncheckSavePaymentDetails(page, timeout = 600) {
                 ? '[Stripe] ✅ 已取消「保存支付方式」勾选（卡不落库）'
                 : '[Stripe] ⚠️ 取消「保存支付方式」勾选失败，请检查页面结构');
             return ok;
+        }
+
+        // 2) Stripe Elements payment iframe 内的 #payment-savePaymentInput（如 Claude 结算页）
+        const frames = typeof page.frames === 'function' ? page.frames() : [];
+        for (const frame of frames) {
+            if (frame === page.mainFrame?.()) continue;
+            try {
+                const saveInput = frame.locator('#payment-savePaymentInput, input[name="savePayment"]').first();
+                if ((await saveInput.count()) === 0) continue;
+                if (!(await saveInput.isVisible({ timeout: 250 }).catch(() => false))) continue;
+                const checked = await saveInput.isChecked({ timeout: 500 }).catch(() => false);
+                if (!checked) {
+                    console.log('[Stripe] iframe「保存支付方式」未勾选，无需处理');
+                    return true;
+                }
+                await saveInput.uncheck({ timeout: 3000 }).catch(() => saveInput.click({ timeout: 3000 }));
+                await page.waitForTimeout(300);
+                const afterChecked = await saveInput.isChecked({ timeout: 500 }).catch(() => false);
+                console.log(!afterChecked
+                    ? '[Stripe] ✅ 已取消 iframe「保存支付方式」勾选（卡不落库）'
+                    : '[Stripe] ⚠️ 取消 iframe「保存支付方式」勾选失败');
+                return !afterChecked;
+            } catch (_) { /* continue */ }
         }
 
         await page.waitForTimeout(400);
@@ -606,12 +630,16 @@ async function completeStripeCardPayment(page, cardInfo, address, options = {}) 
             return { success: false, error: fillResult.error || '无法定位信用卡输入框', screenshot: screenshotPath };
         }
 
-        // 离开卡号 iframe，点击账单区确保主文档获得焦点
-        await focusOpenAiBillingSection(page);
+        // 离开卡号 iframe，聚焦主文档（绝不点击左上角固定坐标，避免误点 Claude 返回按钮）
+        if (openAiCheckout) {
+            await focusOpenAiBillingSection(page);
+        } else {
+            await page.keyboard.press('Escape').catch(() => { });
+        }
 
-        // 等待账单地址区域出现（chatgpt.com/checkout 在填完卡号后才会展示）
+        // 等待账单地址区域出现（chatgpt.com/checkout 在填完卡号后才会展示；claude.ai/upgrade 嵌在 Stripe Address iframe 内）
         console.log('[Stripe] Step 5: 等待账单地址表单出现...');
-        await waitForBillingFields(page, 12000);
+        await waitForBillingFields(page, 15000);
         await page.waitForTimeout(500);
 
         holderName = generateRandomName();
@@ -640,70 +668,48 @@ async function completeStripeCardPayment(page, cardInfo, address, options = {}) 
             await dismissAddressAutocomplete(page);
             console.log(`[Stripe] ✅ OpenAI 账单地址已填写，姓名: ${holderName}`);
         } else {
-            await fillBillingAddress(page, address);
-            console.log('[Stripe] ✅ 账单地址已填写');
-
-            // Step 7: Fill cardholder name if visible (Stripe hosted)
-            console.log('[Stripe] Step 7: 填写持卡人姓名（如有）...');
             const stripeHolderName = (cardInfo.holder && cardInfo.holder.trim()) ? cardInfo.holder.trim() : holderName;
-            const nameSelectors = [
-                '#billingName',
-                'input[name="billingName"]',
-                'input[name="name"]',
-                'input[autocomplete="cc-name"]',
-                'input[autocomplete="name"]',
-                'input[placeholder*="name" i]',
-                'input[placeholder*="Name" i]',
-                'input[placeholder*="全名" i]',
-                '[data-testid="billingName"]'
-            ];
+            const billingRes = await fillBillingAddress(page, address, stripeHolderName);
+            console.log(`[Stripe] ✅ 账单地址已填写${billingRes?.inFrame ? ' (Stripe Address iframe)' : ''}`);
 
-            let nameFilled = false;
-            for (const sel of nameSelectors) {
-                try {
-                    const el = page.locator(sel).first();
-                    if (await el.isVisible({ timeout: 2000 })) {
-                        await el.fill('');
-                        await humanType(page, sel, stripeHolderName);
-                        nameFilled = true;
-                        break;
-                    }
-                } catch (_) { /* try next */ }
-            }
-            if (nameFilled) {
-                console.log(`[Stripe] ✅ 持卡人姓名已填写: ${stripeHolderName}`);
-            }
-        }
+            // Step 7: Fill cardholder name if visible (Stripe hosted，iframe 已填全名则跳过)
+            if (!billingRes?.filled?.name) {
+                console.log('[Stripe] Step 7: 填写持卡人姓名（如有）...');
+                const nameSelectors = [
+                    '#billingName',
+                    'input[name="billingName"]',
+                    'input[name="name"]',
+                    'input[autocomplete="cc-name"]',
+                    'input[autocomplete="name"]',
+                    'input[placeholder*="name" i]',
+                    'input[placeholder*="Name" i]',
+                    'input[placeholder*="全名" i]',
+                    '[data-testid="billingName"]'
+                ];
 
-        // Step 8: Check service agreement checkbox if present
-        console.log('[Stripe] Step 8: 检查服务协议...');
-        try {
-            const checkboxSelectors = [
-                'input[type="checkbox"][name*="agree"]',
-                'input[type="checkbox"][name*="terms"]',
-                'input[type="checkbox"][id*="agree"]',
-                'input[type="checkbox"][id*="terms"]',
-                '[data-testid*="agreement"] input[type="checkbox"]',
-                '[data-testid*="terms"] input[type="checkbox"]'
-            ];
-
-            for (const sel of checkboxSelectors) {
-                try {
-                    const checkbox = page.locator(sel).first();
-                    if ((await checkbox.count()) === 0) continue;
-                    if (await checkbox.isVisible({ timeout: 400 })) {
-                        const isChecked = await checkbox.isChecked({ timeout: 1000 }).catch(() => false);
-                        if (!isChecked) {
-                            await checkbox.check({ timeout: 2000 });
-                            console.log('[Stripe] ✅ 已勾选服务协议');
+                let nameFilled = false;
+                for (const sel of nameSelectors) {
+                    try {
+                        const el = page.locator(sel).first();
+                        if (await el.isVisible({ timeout: 2000 })) {
+                            await el.fill('');
+                            await humanType(page, sel, stripeHolderName);
+                            nameFilled = true;
+                            break;
                         }
-                        break;
-                    }
-                } catch (_) { /* try next */ }
+                    } catch (_) { /* try next */ }
+                }
+                if (nameFilled) {
+                    console.log(`[Stripe] ✅ 持卡人姓名已填写: ${stripeHolderName}`);
+                }
             }
-        } catch (e) {
-            console.log('[Stripe] 未发现服务协议复选框，继续...');
         }
+
+        // Step 8: Check service agreement checkbox if present (原生 checkbox + Base UI / Radix role="checkbox")
+        console.log('[Stripe] Step 8: 检查服务协议...');
+        await ensureCheckoutAgreementChecked(page, {
+            waitMs: options.platform === 'claude' ? 15000 : 2500
+        });
         }
 
         checkoutDue = await captureCheckoutDueAmount(page, checkoutDue);
@@ -1500,12 +1506,12 @@ async function dismissAddressAutocomplete(page) {
         await page.keyboard.press('Escape').catch(() => { });
         await page.waitForTimeout(120);
 
-        // 4) 点击中性区域（右侧套餐卡 / 账单标题）彻底收起下拉
-        const heading = page.getByText(/^\s*Billing address\s*$|^\s*账单地址\s*$/i).first();
+        // 4) 点击中性区域（账单标题）彻底收起下拉；找不到标题时只 blur + Escape，绝不点击左上角 (12, 12)
+        const heading = page.getByText(/^\s*Billing address\s*$|^\s*Billing information\s*$|^\s*账单地址\s*$/i).first();
         if ((await heading.count()) > 0 && await heading.isVisible({ timeout: 300 }).catch(() => false)) {
             await heading.click({ timeout: 1000 }).catch(() => { });
         } else {
-            await page.mouse.click(12, 12).catch(() => { });
+            await page.keyboard.press('Escape').catch(() => { });
         }
         await page.waitForTimeout(150);
 
@@ -1525,10 +1531,10 @@ async function dismissAddressAutocomplete(page) {
 }
 
 async function focusOpenAiBillingSection(page) {
-    await page.locator('body').click({ position: { x: 12, y: 12 }, timeout: 1500 }).catch(() => { });
+    // 禁止点击左上角固定坐标 (12, 12)：Claude 等页面左上角为返回按钮，盲点会直接退出结算页
     await page.keyboard.press('Escape').catch(() => { });
-    const heading = page.getByText(/^Billing address$|^账单地址$/i).first();
-    if ((await heading.count()) > 0) {
+    const heading = page.getByText(/^Billing address$|^Billing information$|^账单地址$/i).first();
+    if ((await heading.count()) > 0 && await heading.isVisible({ timeout: 500 }).catch(() => false)) {
         await heading.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => { });
         await heading.click({ timeout: 3000 }).catch(() => { });
     }
@@ -2711,7 +2717,98 @@ async function fillBillingLine1Strict(page, value) {
     return ok;
 }
 
-async function clickCheckoutSubmitButton(page) {
+const CONSENT_TEXT_RE = /agree|authorize|recurring|charge your card|terms|cancel at any time|auto-?renew|订阅|同意|条款/i;
+const CONSENT_EXCLUDE_RE = /save.*payment|save.*card|save.*info|different name|invoice|保存支付|保存卡|发票/i;
+
+/**
+ * 勾选结算页服务/自动续费同意复选框：
+ * - 兼容原生 <input type="checkbox">
+ * - 兼容 Base UI / Radix UI 自定义 <span|button role="checkbox" aria-checked="false">（如 Claude 结算页）
+ */
+async function ensureCheckoutAgreementChecked(page, options = {}) {
+    const waitMs = Math.max(0, Number(options.waitMs ?? 2500));
+    const deadline = Date.now() + waitMs;
+
+    const nativeSelectors = [
+        'input[type="checkbox"][name*="agree"]',
+        'input[type="checkbox"][name*="terms"]',
+        'input[type="checkbox"][id*="agree"]',
+        'input[type="checkbox"][id*="terms"]',
+        '[data-testid*="agreement"] input[type="checkbox"]',
+        '[data-testid*="terms"] input[type="checkbox"]'
+    ];
+
+    const attemptOnce = async () => {
+        // 1) 原生具名 checkbox
+        for (const sel of nativeSelectors) {
+            try {
+                const checkbox = page.locator(sel).first();
+                if ((await checkbox.count()) === 0) continue;
+                if (await checkbox.isVisible({ timeout: 300 }).catch(() => false)) {
+                    const isChecked = await checkbox.isChecked({ timeout: 800 }).catch(() => false);
+                    if (!isChecked) {
+                        await checkbox.check({ timeout: 2000 });
+                        console.log('[Stripe] ✅ 已勾选服务协议');
+                    }
+                    return { found: true, checked: true, via: 'native' };
+                }
+            } catch (_) { /* try next */ }
+        }
+
+        // 2) Base UI / Radix UI 自定义 role="checkbox"（如 Claude: <span role="checkbox" id="base-ui-...">）
+        try {
+            const roleBoxes = page.locator('[role="checkbox"]');
+            const count = await roleBoxes.count();
+            for (let i = 0; i < count; i += 1) {
+                const box = roleBoxes.nth(i);
+                if (!(await box.isVisible({ timeout: 250 }).catch(() => false))) continue;
+                const contextText = await box.evaluate((node) => {
+                    let cur = node;
+                    for (let depth = 0; depth < 4 && cur; depth += 1) {
+                        const txt = String(cur.innerText || cur.textContent || '').replace(/\s+/g, ' ').trim();
+                        if (txt.length >= 16) return txt.slice(0, 300);
+                        cur = cur.parentElement;
+                    }
+                    return String(node.getAttribute('aria-label') || '').trim();
+                }).catch(() => '');
+
+                if (CONSENT_EXCLUDE_RE.test(contextText)) continue;
+                // 若周边文案匹配授权/协议关键词，或页面仅此 1 个未排除的可见 role="checkbox" 则勾选
+                if (!CONSENT_TEXT_RE.test(contextText) && count > 1) continue;
+
+                const state = await box.getAttribute('aria-checked').catch(() => null);
+                if (state === 'true') {
+                    return { found: true, checked: true, via: 'role-checkbox' };
+                }
+                await box.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
+                await box.click({ timeout: 3000 });
+                await page.waitForTimeout(250);
+                const after = await box.getAttribute('aria-checked').catch(() => null);
+                console.log(after === 'true'
+                    ? '[Stripe] ✅ 已勾选服务/扣款授权协议 (role=checkbox)'
+                    : '[Stripe] ⚠️ 点击 role=checkbox 后状态未变为 true');
+                return { found: true, checked: after === 'true', via: 'role-checkbox' };
+            }
+        } catch (_) { /* continue */ }
+
+        return { found: false, checked: false };
+    };
+
+    while (true) {
+        const res = await attemptOnce();
+        if (res.found) return res;
+        if (Date.now() >= deadline) break;
+        const readySub = await page.getByRole?.('button', { name: /^Subscribe$|^订阅$/i }).first()
+            .isEnabled({ timeout: 150 }).catch(() => false);
+        if (readySub) break;
+        await page.waitForTimeout(450);
+    }
+
+    console.log('[Stripe] 未发现服务协议复选框，继续...');
+    return { found: false, checked: false };
+}
+
+async function clickCheckoutSubmitButton(page, options = {}) {
     // 提交前兜底：确保一次性卡不会被保存到账号
     await uncheckSavePaymentDetails(page, 2500);
     await dismissAddressAutocomplete(page);
@@ -2721,13 +2818,15 @@ async function clickCheckoutSubmitButton(page) {
     });
     await page.waitForTimeout(400);
 
+    let sawDisabled = false;
     const tryClick = async (locator, label) => {
         try {
             const target = locator.first ? locator.first() : locator;
-            if (!(await target.isVisible({ timeout: 2000 }).catch(() => false))) {
+            if (!(await target.isVisible({ timeout: 1200 }).catch(() => false))) {
                 return false;
             }
             if (await target.isDisabled().catch(() => false)) {
+                sawDisabled = true;
                 console.log(`[Stripe] ⚠️ 提交按钮暂不可用 (${label})`);
                 return false;
             }
@@ -2761,10 +2860,25 @@ async function clickCheckoutSubmitButton(page) {
         () => tryClick(page.getByText(/^订阅$/), 'text 订阅')
     ];
 
-    for (const strategy of strategies) {
-        if (await strategy()) {
-            return true;
+    const maxWaitMs = Number(options.maxWaitMs ?? 12000);
+    const deadline = Date.now() + maxWaitMs;
+    let attempt = 0;
+
+    while (true) {
+        sawDisabled = false;
+        for (const strategy of strategies) {
+            if (await strategy()) {
+                return true;
+            }
         }
+        attempt += 1;
+        if (Date.now() >= deadline) {
+            break;
+        }
+        if (sawDisabled || attempt === 1) {
+            await ensureCheckoutAgreementChecked(page, { waitMs: 600 });
+        }
+        await page.waitForTimeout(800);
     }
     return false;
 }
@@ -2871,11 +2985,165 @@ async function fillBillingFullNameStrict(page, fullName) {
 }
 
 /**
- * 填写账单地址字段
+ * 查找 Stripe 嵌入式 Address Element iframe（如 Claude 结算页的 elements-inner-accessory-target）
+ */
+async function findStripeAddressFrame(page) {
+    const frames = typeof page.frames === 'function' ? page.frames() : [];
+    const main = typeof page.mainFrame === 'function' ? page.mainFrame() : null;
+    const probeSelector = [
+        '#billingAddress-addressLine1Input',
+        '#billingAddress-nameInput',
+        '#billingAddress-countryInput',
+        'input[name="addressLine1"]',
+        'input[autocomplete="billing address-line1"]'
+    ].join(', ');
+
+    for (const frame of frames) {
+        if (frame === main) continue;
+        try {
+            if ((await frame.locator(probeSelector).count()) > 0) {
+                return frame;
+            }
+        } catch (_) { /* continue */ }
+    }
+    return null;
+}
+
+/**
+ * 在 Stripe Address Element iframe 内填写国家、全名、街道、城市、州、邮编
+ */
+async function fillStripeAddressIframe(frame, address = {}, holderName = '') {
+    const filled = { name: false, country: false, line1: false, city: false, state: false, postal: false };
+
+    const fillText = async (selectors, value, label) => {
+        if (!value) return false;
+        for (const sel of selectors) {
+            try {
+                const el = frame.locator(sel).first();
+                if ((await el.count()) === 0) continue;
+                if (!(await el.isVisible({ timeout: 1200 }).catch(() => false))) continue;
+                await el.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
+                await el.click({ timeout: 2000 }).catch(() => {});
+                await el.fill('');
+                await el.fill(String(value));
+                console.log(`  [Stripe/AddressFrame] ✅ ${label}: ${value}`);
+                return true;
+            } catch (_) { /* try next */ }
+        }
+        console.warn(`  [Stripe/AddressFrame] ⚠️ 未找到${label}字段`);
+        return false;
+    };
+
+    const selectOrFill = async (selectors, candidates, label) => {
+        const list = (Array.isArray(candidates) ? candidates : [candidates]).filter(Boolean).map(String);
+        if (!list.length) return false;
+        for (const sel of selectors) {
+            try {
+                const el = frame.locator(sel).first();
+                if ((await el.count()) === 0) continue;
+                if (!(await el.isVisible({ timeout: 1200 }).catch(() => false))) continue;
+                const tag = await el.evaluate((n) => n.tagName.toLowerCase()).catch(() => '');
+                if (tag === 'select') {
+                    const current = await el.inputValue().catch(() => '');
+                    if (list.some((c) => c.toUpperCase() === String(current || '').toUpperCase())) {
+                        console.log(`  [Stripe/AddressFrame] ✅ ${label}已选中: ${current}`);
+                        return true;
+                    }
+                    for (const candidate of list) {
+                        const ok = await el.selectOption({ value: candidate }).then(() => true).catch(() => false)
+                            || await el.selectOption({ label: candidate }).then(() => true).catch(() => false);
+                        if (ok) {
+                            console.log(`  [Stripe/AddressFrame] ✅ ${label}: ${candidate}`);
+                            return true;
+                        }
+                    }
+                } else {
+                    await el.click({ timeout: 2000 }).catch(() => {});
+                    await el.fill('');
+                    await el.fill(list[0]);
+                    console.log(`  [Stripe/AddressFrame] ✅ ${label}: ${list[0]}`);
+                    return true;
+                }
+            } catch (_) { /* try next */ }
+        }
+        console.warn(`  [Stripe/AddressFrame] ⚠️ 未找到${label}字段`);
+        return false;
+    };
+
+    // 1) 先选国家，避免切换国家后重置州/邮编控件类型
+    const countryCode = String(address.country || 'US').trim().toUpperCase();
+    const countryCandidates = countryCode === 'US'
+        ? ['US', 'United States']
+        : (countryCode === 'PH' ? ['PH', 'Philippines'] : [countryCode]);
+    filled.country = await selectOrFill(
+        ['#billingAddress-countryInput', 'select[name="country"]', 'select[autocomplete="billing country"]'],
+        countryCandidates,
+        '国家'
+    );
+    await frame.waitForTimeout?.(250).catch?.(() => {});
+
+    // 2) 全名
+    if (holderName) {
+        filled.name = await fillText(
+            ['#billingAddress-nameInput', 'input[name="name"]', 'input[autocomplete="billing name"]'],
+            holderName,
+            '全名'
+        );
+    }
+
+    // 3) 街道地址
+    filled.line1 = await fillText(
+        ['#billingAddress-addressLine1Input', 'input[name="addressLine1"]', 'input[autocomplete="billing address-line1"]'],
+        address.line1,
+        '街道地址'
+    );
+    await frame.page?.()?.keyboard?.press('Escape').catch(() => {});
+
+    // 4) 城市
+    filled.city = await fillText(
+        ['#billingAddress-localityInput', 'input[name="locality"]', 'input[autocomplete="billing address-level2"]'],
+        address.city,
+        '城市'
+    );
+
+    // 5) 州 / 省（同时尝试缩写如 AK 与全称如 Alaska）
+    const stateFull = normalizeStateFullName(address.state);
+    const stateCandidates = [address.state, stateFull].filter((v, i, arr) => v && arr.indexOf(v) === i);
+    filled.state = await selectOrFill(
+        [
+            '#billingAddress-administrativeAreaInput',
+            'select[name="administrativeArea"]',
+            'select[autocomplete="billing address-level1"]',
+            'input[name="administrativeArea"]',
+            'input[autocomplete="billing address-level1"]'
+        ],
+        stateCandidates,
+        '州/省'
+    );
+
+    // 6) 邮编 + Tab 触发税区/表单校验
+    filled.postal = await fillText(
+        ['#billingAddress-postalCodeInput', 'input[name="postalCode"]', 'input[autocomplete="billing postal-code"]'],
+        address.postal_code,
+        '邮编'
+    );
+    await frame.page?.()?.keyboard?.press('Tab').catch(() => {});
+
+    return { ok: Boolean(filled.line1 && filled.postal), inFrame: true, filled };
+}
+
+/**
+ * 填写账单地址字段（自动识别嵌入式 Stripe Address iframe 与 Stripe Hosted 主文档）
  * @param {import('playwright').Page} page
  * @param {object} address - { line1, city, state, postal_code, country }
+ * @param {string} [holderName]
  */
-async function fillBillingAddress(page, address) {
+async function fillBillingAddress(page, address, holderName = '') {
+    const addressFrame = await findStripeAddressFrame(page);
+    if (addressFrame) {
+        return fillStripeAddressIframe(addressFrame, address, holderName);
+    }
+
     // Address line 1
     const line1Selectors = [
         '#billingAddressLine1',
@@ -2943,6 +3211,7 @@ async function fillBillingAddress(page, address) {
         '[data-testid="billingCountry"]'
     ];
     await selectCountry(page, countrySelectors, address.country);
+    return { ok: true, inFrame: false, filled: {} };
 }
 
 /**
@@ -3067,5 +3336,11 @@ module.exports = {
     selectNativeOptionFast,
     matchesTargetBillingCountry,
     getBillingFieldStatus,
-    isStripeRedirectSuccessUrl
+    isStripeRedirectSuccessUrl,
+    focusOpenAiBillingSection,
+    dismissAddressAutocomplete,
+    findStripeAddressFrame,
+    fillStripeAddressIframe,
+    ensureCheckoutAgreementChecked,
+    clickCheckoutSubmitButton
 };

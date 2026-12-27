@@ -33,7 +33,15 @@ const {
     isClaudeRenewalAlreadyCancelled,
     cancelClaudeRenewalInBrowser
 } = require('../claude-cancel-renewal');
-const { isStripeRedirectSuccessUrl } = require('../stripe-payment');
+const {
+    isStripeRedirectSuccessUrl,
+    focusOpenAiBillingSection,
+    dismissAddressAutocomplete,
+    fillBillingAddress,
+    uncheckSavePaymentDetails,
+    ensureCheckoutAgreementChecked,
+    clickCheckoutSubmitButton
+} = require('../stripe-payment');
 const {
     handleActivationRequest,
     evaluateClaudeRunOutcome,
@@ -277,5 +285,229 @@ describe('Claude CDK admission and outcome evaluation in server.js', () => {
             analysis: { status: 'manual', message: '支付结果未确认' }
         });
         expect(postSubmitTimeout).toMatchObject({ finalStatus: 'manual', shouldRollbackCdk: false, paymentSubmitted: true });
+    });
+});
+
+describe('Claude embedded Stripe checkout payment fixes (regression guards)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('never clicks top-left (12, 12) in focusOpenAiBillingSection or dismissAddressAutocomplete', async () => {
+        const bodyClick = vi.fn();
+        const mouseClick = vi.fn();
+        const escapePress = vi.fn().mockResolvedValue();
+        const headingClick = vi.fn().mockResolvedValue();
+
+        const page = {
+            locator: (sel) => {
+                if (sel === 'body') return { click: bodyClick };
+                return { first: () => ({ count: async () => 0, isVisible: async () => false }) };
+            },
+            mouse: { click: mouseClick },
+            keyboard: { press: escapePress },
+            waitForTimeout: async () => {},
+            evaluate: async () => true, // simulate visible autocomplete popup
+            getByText: (re) => {
+                if (/Billing address|Billing information/i.test(String(re))) {
+                    return {
+                        first: () => ({
+                            count: async () => 1,
+                            isVisible: async () => true,
+                            scrollIntoViewIfNeeded: async () => {},
+                            click: headingClick
+                        })
+                    };
+                }
+                return { first: () => ({ isVisible: async () => false }) };
+            }
+        };
+
+        await focusOpenAiBillingSection(page);
+        await dismissAddressAutocomplete(page);
+
+        expect(bodyClick).not.toHaveBeenCalled();
+        expect(mouseClick).not.toHaveBeenCalled();
+        expect(escapePress).toHaveBeenCalledWith('Escape');
+        expect(headingClick).toHaveBeenCalled();
+    });
+
+    it('fills Claude billing address inside Stripe Address Element iframe', async () => {
+        const values = {
+            '#billingAddress-countryInput': 'US',
+            '#billingAddress-nameInput': '',
+            '#billingAddress-addressLine1Input': '',
+            '#billingAddress-localityInput': '',
+            '#billingAddress-administrativeAreaInput': '',
+            '#billingAddress-postalCodeInput': ''
+        };
+        const tags = {
+            '#billingAddress-countryInput': 'select',
+            '#billingAddress-administrativeAreaInput': 'select'
+        };
+        const keyPresses = [];
+
+        const makeControl = (key) => ({
+            count: async () => (key in values ? 1 : 0),
+            isVisible: async () => key in values,
+            scrollIntoViewIfNeeded: async () => {},
+            click: async () => {},
+            evaluate: async (fn) => fn({ tagName: (tags[key] || 'input').toUpperCase() }),
+            inputValue: async () => values[key],
+            fill: async (v) => { values[key] = v; },
+            selectOption: async (opt) => {
+                const picked = opt.value || opt.label;
+                if (key === '#billingAddress-administrativeAreaInput' && picked === 'Alaska') {
+                    values[key] = 'AK';
+                    return;
+                }
+                if (picked === 'AK' || picked === 'US') {
+                    values[key] = picked;
+                    return;
+                }
+                throw new Error('no option');
+            },
+            first() { return this; }
+        });
+
+        const mainFrame = { url: () => 'https://claude.ai/upgrade/pro?interval=monthly' };
+        const addressFrame = {
+            url: () => 'https://js.stripe.com/v3/elements-inner-accessory-target.html',
+            page: () => ({ keyboard: { press: async (k) => keyPresses.push(k) } }),
+            waitForTimeout: async () => {},
+            locator: (sel) => {
+                const keys = sel.split(',').map((s) => s.trim());
+                const matched = keys.find((k) => k in values);
+                return matched ? makeControl(matched) : makeControl('__missing__');
+            }
+        };
+
+        const page = {
+            mainFrame: () => mainFrame,
+            frames: () => [mainFrame, addressFrame]
+        };
+
+        const res = await fillBillingAddress(page, {
+            country: 'US',
+            line1: '527 Washington St',
+            city: 'Anchorage',
+            state: 'Alaska',
+            postal_code: '99501'
+        }, 'Jordan Miller');
+
+        expect(res).toEqual({
+            ok: true,
+            inFrame: true,
+            filled: { name: true, country: true, line1: true, city: true, state: true, postal: true }
+        });
+        expect(values['#billingAddress-nameInput']).toBe('Jordan Miller');
+        expect(values['#billingAddress-addressLine1Input']).toBe('527 Washington St');
+        expect(values['#billingAddress-localityInput']).toBe('Anchorage');
+        expect(values['#billingAddress-administrativeAreaInput']).toBe('AK');
+        expect(values['#billingAddress-postalCodeInput']).toBe('99501');
+        expect(keyPresses).toContain('Escape');
+        expect(keyPresses).toContain('Tab');
+    });
+
+    it('unchecks #payment-savePaymentInput inside Stripe payment iframe', async () => {
+        let savedChecked = true;
+        const mainFrame = { url: () => 'https://claude.ai/upgrade/pro' };
+        const paymentFrame = {
+            url: () => 'https://js.stripe.com/v3/elements-inner-payment.html',
+            locator: (sel) => ({
+                first: () => ({
+                    count: async () => (sel.includes('payment-savePaymentInput') ? 1 : 0),
+                    isVisible: async () => true,
+                    isChecked: async () => savedChecked,
+                    uncheck: async () => { savedChecked = false; },
+                    click: async () => { savedChecked = false; }
+                })
+            })
+        };
+        const page = {
+            mainFrame: () => mainFrame,
+            frames: () => [mainFrame, paymentFrame],
+            evaluateHandle: async () => null,
+            waitForTimeout: async () => {}
+        };
+
+        const ok = await uncheckSavePaymentDetails(page, 500);
+        expect(ok).toBe(true);
+        expect(savedChecked).toBe(false);
+    });
+
+    it('checks Claude Base UI role="checkbox" consent while skipping invoice/save checkboxes, then enables Subscribe click', async () => {
+        const boxState = [
+            { text: 'Use a different name on invoices (optional)', checked: false },
+            { text: 'You agree that Anthropic will charge your card $20.00/month recurring until you cancel.', checked: false }
+        ];
+        let subscribeClicked = false;
+
+        const makeRoleBox = (idx) => ({
+            isVisible: async () => true,
+            evaluate: async () => boxState[idx].text,
+            getAttribute: async (attr) => (attr === 'aria-checked' ? String(boxState[idx].checked) : null),
+            scrollIntoViewIfNeeded: async () => {},
+            click: async () => { boxState[idx].checked = true; }
+        });
+
+        const subscribeBtn = {
+            first() { return this; },
+            isVisible: async () => true,
+            isDisabled: async () => !boxState[1].checked,
+            isEnabled: async () => boxState[1].checked,
+            scrollIntoViewIfNeeded: async () => {},
+            click: async () => { subscribeClicked = true; }
+        };
+
+        const emptyLocator = {
+            count: async () => 0,
+            isVisible: async () => false,
+            first() { return this; },
+            filter() { return this; },
+            locator() { return this; },
+            getByRole() { return this; }
+        };
+
+        const page = {
+            mainFrame: () => ({}),
+            frames: () => [],
+            evaluateHandle: async () => null,
+            evaluate: async () => false,
+            keyboard: { press: async () => {} },
+            waitForTimeout: async () => {},
+            locator: (sel) => {
+                if (sel === '[role="checkbox"]') {
+                    return {
+                        count: async () => boxState.length,
+                        nth: (i) => makeRoleBox(i)
+                    };
+                }
+                return emptyLocator;
+            },
+            getByRole: (role, opts = {}) => {
+                if (role === 'button' && /Subscribe/i.test(String(opts.name))) {
+                    return subscribeBtn;
+                }
+                return emptyLocator;
+            },
+            getByText: () => emptyLocator
+        };
+
+        // First call: clickCheckoutSubmitButton sees Subscribe disabled -> calls ensureCheckoutAgreementChecked -> enables & clicks Subscribe
+        const clicked = await clickCheckoutSubmitButton(page, { maxWaitMs: 3000 });
+        expect(clicked).toBe(true);
+        expect(boxState[0].checked).toBe(false);
+        expect(boxState[1].checked).toBe(true);
+        expect(subscribeClicked).toBe(true);
+
+        // Direct agreement call confirms idempotent true
+        const agreeRes = await ensureCheckoutAgreementChecked(page, { waitMs: 500 });
+        expect(agreeRes).toEqual({ found: true, checked: true, via: 'role-checkbox' });
     });
 });

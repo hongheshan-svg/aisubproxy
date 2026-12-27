@@ -64,7 +64,7 @@ async function resolveBilledAmountForRecord(page, paymentResult, preTaxAmount, c
  * @returns {Promise<{ success: boolean, error?: string, cardLast4?: string, manualIntervention?: boolean, screenshots?: string[] }>}
  */
 async function executePaymentWithRetry(page, options) {
-    const { planType, cdkCode, email, onProgress, stripeSessionId } = options || {};
+    const { planType, cdkCode, email, onProgress, stripeSessionId, platform = 'chatgpt', priceCapChecker = null } = options || {};
 
     const progress = (msg) => {
         console.log(`[PaymentRetry] ${msg}`);
@@ -159,7 +159,9 @@ async function executePaymentWithRetry(page, options) {
             const paymentResult = await completeStripeCardPayment(page, cardInfo, address, {
                 cardAttempt,
                 holderName: billingHolderName,
-                paymentRegion: region
+                paymentRegion: region,
+                platform,
+                priceCapChecker
             });
 
             if (paymentResult.holderName) {

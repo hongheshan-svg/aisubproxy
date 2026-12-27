@@ -223,6 +223,10 @@
             });
             if (!result.success) throw new Error(result.message || '兑换码无效');
             const planType = result.data?.plan_type || '';
+            if (planType.startsWith('claude_')) {
+                location.assign('/claude.html#' + new URLSearchParams({ cdk }));
+                return;
+            }
             if (!planType.startsWith('gemini_')) {
                 location.assign('/#' + new URLSearchParams({ cdk }));
                 return;

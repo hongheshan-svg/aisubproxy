@@ -7,7 +7,7 @@
     <title>订阅中心 | GW-LINK</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="/workspace.css?v=0.0.2">
+    <link rel="stylesheet" href="/workspace.css?v=0.0.3">
     <script defer src="/branding.js?v=20261116-logo2"></script>
 </head>
 
@@ -17,63 +17,213 @@
             <a class="brand" href="/"><span class="brand-mark" data-brand-logo data-brand-size="36">GW</span><span><span data-brand-name>GW-LINK</span> <b>订阅中心</b></span></a>
             <a class="utility-link" href="/subscription">订阅与发票 <span aria-hidden="true">↗</span></a>
         </nav>
-        <nav class="platform-nav" aria-label="订阅平台">
-            <a href="/" aria-current="page"><strong>ChatGPT</strong><span>Plus · Pro 100 / 200 / 500</span></a>
-            <a href="/gemini.html"><strong>Gemini</strong><span>AI Pro · Ultra 5x / 20x</span></a>
-        </nav>
+
+        <!-- 首页三大平台 Tab 切换 -->
+        <div class="platform-nav" role="tablist" aria-label="选择要充值的平台">
+            <button type="button" class="platform-tab" id="tab-chatgpt" role="tab" aria-selected="true" aria-controls="panel-chatgpt" data-platform-tab="chatgpt">
+                <strong>ChatGPT <span class="platform-badge">无需插件</span></strong>
+                <span>Plus · Pro 100 / 200 / 500</span>
+            </button>
+            <button type="button" class="platform-tab" id="tab-gemini" role="tab" aria-selected="false" aria-controls="panel-gemini" data-platform-tab="gemini">
+                <strong>Gemini <span class="platform-badge">免密码</span></strong>
+                <span>AI Pro · Ultra 5x / 20x</span>
+            </button>
+            <button type="button" class="platform-tab" id="tab-claude" role="tab" aria-selected="false" aria-controls="panel-claude" data-platform-tab="claude">
+                <strong>Claude <span class="platform-badge">免密码</span></strong>
+                <span>Pro · Max 5x / 20x</span>
+            </button>
+        </div>
+
         <div class="workspace-layout">
         <section class="workspace-intro" aria-labelledby="introTitle">
             <header class="site-hero">
-                <p class="intro-caption">自助订阅服务</p>
-                <h1 id="introTitle">开通订阅，<br>从这里开始。</h1>
-                <p class="hero-subtitle">输入 ChatGPT 或 Gemini 兑换码，系统会识别套餐并打开对应的兑换流程。</p>
+                <p class="intro-caption">三大 AI 平台自助充值中心</p>
+                <h1 id="introTitle">选好平台，照着做，<br>1 分钟完成开通。</h1>
+                <p class="hero-subtitle">点上方标签查看对应平台的保姆级教程；右侧直接输入任意平台的兑换码，系统会自动识别并引导开通。</p>
             </header>
-            <section class="plan-showcase" aria-label="支持的订阅套餐">
-                <article class="plan-card"><div class="plan-card-head"><h3>Plus</h3><span class="plan-tag">ChatGPT</span></div><p>ChatGPT Plus 日常订阅</p></article>
-                <article class="plan-card"><div class="plan-card-head"><h3>Pro 100</h3><span class="plan-tag">ChatGPT</span></div><p>ChatGPT Pro 100 进阶用量</p></article>
-                <article class="plan-card"><div class="plan-card-head"><h3>Pro 200</h3><span class="plan-tag">ChatGPT</span></div><p>ChatGPT Pro 200 更高用量</p></article>
-                <article class="plan-card"><div class="plan-card-head"><h3>Pro 500</h3><span class="plan-tag">ChatGPT</span></div><p>ChatGPT Pro 500 最高用量</p></article>
-                <article class="plan-card"><div class="plan-card-head"><h3>Google AI Pro</h3><span class="plan-tag">Gemini</span></div><p>Gemini 进阶用量 + Google One 云盘</p></article>
-                <article class="plan-card"><div class="plan-card-head"><h3>Google AI Ultra 5x</h3><span class="plan-tag">Gemini</span></div><p>5x 旗舰用量 + 20 TB 云盘</p></article>
-                <article class="plan-card"><div class="plan-card-head"><h3>Google AI Ultra 20x</h3><span class="plan-tag">Gemini</span></div><p>20x 顶配用量 + 30 TB 云盘</p></article>
-            </section>
-            <p class="plan-footnote">开通套餐以兑换码为准；输入 Gemini 兑换码会自动跳转至 Gemini 兑换流程，开通后自动关闭下期续费。</p>
+
+            <!-- Tab 1: ChatGPT 保姆级说明 -->
+            <div class="guide-panel active" id="panel-chatgpt" role="tabpanel" aria-labelledby="tab-chatgpt">
+                <div class="guide-card">
+                    <div class="guide-card-head">
+                        <h2>ChatGPT 充值步骤（3 步搞定，不用装插件）</h2>
+                    </div>
+                    <div class="guide-plan-pills">
+                        <span class="guide-plan-pill">Plus</span>
+                        <span class="guide-plan-pill">Pro 100</span>
+                        <span class="guide-plan-pill">Pro 200</span>
+                        <span class="guide-plan-pill">Pro 500</span>
+                    </div>
+                    <ol class="guide-steps">
+                        <li class="guide-step">
+                            <span class="guide-step-num">1</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">先在浏览器登录你的 ChatGPT 账号</p>
+                                <p class="guide-step-desc">打开 chatgpt.com 并登录<strong>准备充值</strong>的那个账号（确保当前账号没有生效中的 Plus / Pro 订阅）。</p>
+                                <div class="guide-step-links">
+                                    <a href="https://chatgpt.com" target="_blank" rel="noopener noreferrer">① 打开 ChatGPT 登录 ↗</a>
+                                </div>
+                            </div>
+                        </li>
+                        <li class="guide-step">
+                            <span class="guide-step-num">2</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">点下方链接，全选并复制页面里的全部代码</p>
+                                <p class="guide-step-desc">点开链接后会看到满屏 <code>{"user":...}</code> 文字。直接按键盘 <code>Ctrl+A</code>（苹果电脑按 <code>⌘+A</code>）全选，再按 <code>Ctrl+C</code>（<code>⌘+C</code>）全部复制。</p>
+                                <div class="guide-step-links">
+                                    <a href="https://chatgpt.com/api/auth/session" target="_blank" rel="noopener noreferrer" class="guide-link-primary">② 获取 ChatGPT Session ↗</a>
+                                </div>
+                            </div>
+                        </li>
+                        <li class="guide-step">
+                            <span class="guide-step-num">3</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">在右侧输入兑换码 → 粘贴代码 → 点确认开通</p>
+                                <p class="guide-step-desc">右侧输入卡密点「验证兑换码」→ 把刚复制的全部内容粘贴进去 → 看到页面显示<strong>你的邮箱</strong>无误后点「确认账号并开通」，等 30–60 秒即可完成。</p>
+                            </div>
+                        </li>
+                    </ol>
+                    <div class="guide-tip">
+                        <strong>常见避坑：</strong>如果点开第 2 步链接只看到 <code>{}</code> 两个空括号，说明浏览器还没登录 ChatGPT，请先回第 1 步登录再刷新页面即可。开通后系统会<strong>自动关闭下期续费</strong>，失败会自动退回兑换码。
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 2: Gemini 保姆级说明 -->
+            <div class="guide-panel" id="panel-gemini" role="tabpanel" aria-labelledby="tab-gemini" hidden>
+                <div class="guide-card">
+                    <div class="guide-card-head">
+                        <h2>Gemini 充值步骤（免提供 Google 密码）</h2>
+                    </div>
+                    <div class="guide-plan-pills">
+                        <span class="guide-plan-pill">Google AI Pro</span>
+                        <span class="guide-plan-pill">Google AI Ultra 5x (20 TB)</span>
+                        <span class="guide-plan-pill">Google AI Ultra 20x (30 TB)</span>
+                    </div>
+                    <ol class="guide-steps">
+                        <li class="guide-step">
+                            <span class="guide-step-num">1</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">给浏览器装一个免费扩展「Cookie-Editor」（只需装一次）</p>
+                                <p class="guide-step-desc">用 Chrome 或 Edge 浏览器点下方官方商店按钮，点「添加至浏览器」即可，全程不需要告诉我们 Google 密码。</p>
+                                <div class="guide-step-links">
+                                    <a href="https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm" target="_blank" rel="noopener noreferrer" class="guide-link-primary">安装 Cookie-Editor (Chrome) ↗</a>
+                                    <a href="https://microsoftedge.microsoft.com/addons/detail/cookie-editor/hiahcpjfbpfhljafmjblmjlhpcfephhd" target="_blank" rel="noopener noreferrer">安装 Cookie-Editor (Edge) ↗</a>
+                                </div>
+                            </div>
+                        </li>
+                        <li class="guide-step">
+                            <span class="guide-step-num">2</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">登录要充值的 Google 账号，打开 Google One</p>
+                                <p class="guide-step-desc">点开下方「打开 Google One」确认已登录且<strong>当前未订阅</strong>、未加入他人家庭组；顺手点开一次「Google Pay」可减少二次验证。</p>
+                                <div class="guide-step-links">
+                                    <a href="https://one.google.com/settings" target="_blank" rel="noopener noreferrer">① 打开 Google One ↗</a>
+                                    <a href="https://pay.google.com" target="_blank" rel="noopener noreferrer">② 顺手打开 Google Pay ↗</a>
+                                </div>
+                            </div>
+                        </li>
+                        <li class="guide-step">
+                            <span class="guide-step-num">3</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">点右上角「曲奇饼干」图标，一键导出 Cookies</p>
+                                <p class="guide-step-desc">停留在 <strong>one.google.com</strong> 网页上，点浏览器右上角的 Cookie-Editor（饼干图标）→ 点底部 <strong>Export</strong> → 选 <strong>Export as JSON</strong>，内容会自动复制到剪贴板。</p>
+                            </div>
+                        </li>
+                        <li class="guide-step">
+                            <span class="guide-step-num">4</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">输入 Gemini 兑换码，粘贴刚才复制的内容</p>
+                                <p class="guide-step-desc">直接在右侧输入 Gemini 兑换码（会自动跳到 Gemini 兑换页），或点下方按钮直接进入，按 <code>Ctrl+V</code>（<code>⌘+V</code>）粘贴提交即可！</p>
+                                <div class="guide-step-links">
+                                    <a href="/gemini.html" class="guide-link-primary">直接前往 Gemini 兑换页 →</a>
+                                </div>
+                            </div>
+                        </li>
+                    </ol>
+                    <div class="guide-tip">
+                        <strong>放心提示：</strong>① 系统强制走新卡表单，<strong>绝不会扣你 Google 账号里原有的个人银行卡</strong>；② Google Cookies 有效期较短，请<strong>现导出、现提交</strong>；③ 预检失败自动退回兑换码，开通成功后自动关闭下期续费。
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 3: Claude 保姆级说明 -->
+            <div class="guide-panel" id="panel-claude" role="tabpanel" aria-labelledby="tab-claude" hidden>
+                <div class="guide-card">
+                    <div class="guide-card-head">
+                        <h2>Claude 充值步骤（免提供账号密码）</h2>
+                    </div>
+                    <div class="guide-plan-pills">
+                        <span class="guide-plan-pill">Claude Pro ($20/月)</span>
+                        <span class="guide-plan-pill">Claude Max 5x ($100/月)</span>
+                        <span class="guide-plan-pill">Claude Max 20x ($200/月)</span>
+                    </div>
+                    <ol class="guide-steps">
+                        <li class="guide-step">
+                            <span class="guide-step-num">1</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">安装免费浏览器扩展「Cookie-Editor」（装过可跳过）</p>
+                                <p class="guide-step-desc">和 Gemini 共用同一个扩展，在 Chrome 或 Edge 官方商店一键安装即可，全程不索要密码。</p>
+                                <div class="guide-step-links">
+                                    <a href="https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm" target="_blank" rel="noopener noreferrer" class="guide-link-primary">安装 Cookie-Editor (Chrome) ↗</a>
+                                    <a href="https://microsoftedge.microsoft.com/addons/detail/cookie-editor/hiahcpjfbpfhljafmjblmjlhpcfephhd" target="_blank" rel="noopener noreferrer">安装 Cookie-Editor (Edge) ↗</a>
+                                </div>
+                            </div>
+                        </li>
+                        <li class="guide-step">
+                            <span class="guide-step-num">2</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">登录要充值的 Claude 账号，打开账单页</p>
+                                <p class="guide-step-desc">点开下方「打开 Claude 账单页」确认已登录，且该账号目前<strong>没有苹果 App Store 或 Google Play 托管订阅</strong>。</p>
+                                <div class="guide-step-links">
+                                    <a href="https://claude.ai/settings/billing" target="_blank" rel="noopener noreferrer">① 打开 Claude 账单页 ↗</a>
+                                </div>
+                            </div>
+                        </li>
+                        <li class="guide-step">
+                            <span class="guide-step-num">3</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">点右上角「曲奇饼干」图标导出 Cookies</p>
+                                <p class="guide-step-desc">停留在 <strong>claude.ai</strong> 网页上，点右上角 Cookie-Editor 图标 → 点底部 <strong>Export</strong> → 选 <strong>Export as JSON</strong> 复制全部内容（也支持直接粘贴 <code>sk-ant-sid...</code> 开头的 <code>sessionKey</code>）。</p>
+                            </div>
+                        </li>
+                        <li class="guide-step">
+                            <span class="guide-step-num">4</span>
+                            <div class="guide-step-body">
+                                <p class="guide-step-title">输入 Claude 兑换码，粘贴并等待约 30 秒</p>
+                                <p class="guide-step-desc">直接在右侧输入 Claude 兑换码（会自动跳到 Claude 兑换页），或点下方按钮直接进入，粘贴后点「校验并开始开通」即可！</p>
+                                <div class="guide-step-links">
+                                    <a href="/claude.html" class="guide-link-primary">直接前往 Claude 兑换页 →</a>
+                                </div>
+                            </div>
+                        </li>
+                    </ol>
+                    <div class="guide-tip">
+                        <strong>放心提示：</strong>① 系统强制锁定<strong>按月付费</strong>并校验金额上限，绝不会误买年付；② 曾用苹果/谷歌商店订阅过的账号需先在原商店取消或换新号；③ 开通成功后自动关闭下期续费，未扣款失败会自动退回兑换码。
+                    </div>
+                </div>
+            </div>
+
             <aside id="publicRuntimeCard" class="public-runtime-panel">
                 <div class="public-runtime-layout">
-                    <div class="runtime-heading"><span class="service-dot" aria-hidden="true"></span><span class="public-runtime-title">ChatGPT 开通服务</span><span id="publicForegroundSlots" class="public-runtime-value">—</span></div>
+                    <div class="runtime-heading"><span class="service-dot" aria-hidden="true"></span><span class="public-runtime-title">自助开通服务状态</span><span id="publicForegroundSlots" class="public-runtime-value">—</span></div>
                     <div id="publicForegroundSlotsMeta" class="public-runtime-meta">正在连接服务…</div>
                     <div id="publicForegroundSlotGrid" class="public-slot-grid"></div>
                 </div>
                 <p id="geminiAvailability" class="public-runtime-meta">正在查询 Gemini 服务…</p>
+                <p id="claudeAvailability" class="public-runtime-meta">正在查询 Claude 服务…</p>
             </aside>
-            <details class="faq-panel" open>
-                <summary>如何开通 Gemini（获取 Google Cookies，无需密码）？</summary>
-                <p>1. 先在浏览器安装 <strong>Cookie-Editor</strong> 扩展（点击下方 Chrome / Edge 商店链接直达）。</p>
-                <p>2. 登录要开通的 Google 账号，打开 <strong>one.google.com/settings</strong> 确认已登录且未订阅（建议顺手访问一次 <strong>pay.google.com</strong> 降低二次验密概率）。</p>
-                <p>3. 点击浏览器右上角 Cookie-Editor 图标 → 选择 <strong>Export → Export as JSON</strong> 复制全部 Cookies，前往 Gemini 兑换页（或直接在本页输入 Gemini 兑换码自动跳转）粘贴提交即可。</p>
-                <p>4. 系统仅使用卡池新卡扣款，<strong>绝不扣您账号原绑定的个人银行卡</strong>；资格预检或金额风控未通过会自动退回兑换码，开通成功后自动关闭下期续费。</p>
-                <div class="session-entry">
-                    <a href="https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm" target="_blank" rel="noopener noreferrer">安装 Cookie-Editor (Chrome) ↗</a>
-                    <a href="https://microsoftedge.microsoft.com/addons/detail/cookie-editor/hiahcpjfbpfhljafmjblmjlhpcfephhd" target="_blank" rel="noopener noreferrer">安装 Cookie-Editor (Edge) ↗</a>
-                    <a href="https://one.google.com/settings" target="_blank" rel="noopener noreferrer">打开 Google One ↗</a>
-                    <a href="/gemini.html">前往 Gemini 兑换页 →</a>
-                </div>
-            </details>
             <details class="faq-panel">
-                <summary>如何获取 ChatGPT Session？</summary>
-                <p>先登录要开通的 ChatGPT 账号，点击「获取 Session」，复制页面中的完整 JSON。Session 包含账号访问凭证，请仅在可信服务中使用。</p>
-                <div class="session-entry"><a href="https://chatgpt.com/api/auth/session" target="_blank" rel="noopener noreferrer">获取 ChatGPT Session ↗</a></div>
-            </details>
-            <details class="faq-panel">
-                <summary>提交后可以关闭页面吗？</summary>
-                <p>可以。任务在服务器上继续处理。返回本页会尝试恢复当前任务，也可以用兑换码查询；结果待核实时请联系管理员。</p>
+                <summary>提交后可以关闭页面吗？失败会吞卡密吗？</summary>
+                <p>可以关闭页面，任务在服务器后台继续处理，随时可用兑换码在「查询状态」查看进度。任何前置资格不符、Cookie 过期或未扣款失败，兑换码都会<strong>自动退回可重新使用</strong>。</p>
             </details>
         </section>
+
         <main class="recharge-card" id="redeemMain">
             <div class="card-head">
                 <div>
-                    <h2>兑换订阅</h2>
-                    <p>验证兑换码后，确认您的开通账号</p>
+                    <h2 id="redeemCardTitle">兑换订阅</h2>
+                    <p id="redeemCardDesc">输入任意平台兑换码，系统会自动识别并引导开通</p>
                 </div>
                 <span id="flowStatusBadge" class="flow-badge pending">待开始</span>
             </div>
@@ -104,9 +254,9 @@
 
             <div id="redeemSection">
                 <div id="step1">
-                    <label class="field-label" for="cdkInput">ChatGPT 或 Gemini 兑换码</label>
+                    <label class="field-label" for="cdkInput" id="cdkInputLabel">ChatGPT / Gemini / Claude 兑换码</label>
                     <section class="input-group">
-                        <input type="text" id="cdkInput" placeholder="粘贴您的兑换码" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off">
+                        <input type="text" id="cdkInput" placeholder="粘贴您的兑换码（自动识别所属平台）" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off">
                         <button id="redeemBtn" class="btn-primary"><span class="btn-text">验证兑换码</span>
                             <div class="loader"></div>
                         </button>
@@ -133,7 +283,7 @@
             </div>
 
             <div id="querySection" style="display: none;">
-                <label class="field-label" for="queryInput">查询 ChatGPT 或 Gemini 订单</label>
+                <label class="field-label" for="queryInput">查询 ChatGPT / Gemini / Claude 订单</label>
                 <section class="input-group">
                     <input type="text" id="queryInput" placeholder="请输入要查询的激活码" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off">
                     <button id="queryBtn" class="btn-primary"><span class="btn-text">查询状态</span>
@@ -156,10 +306,10 @@
         </main>
 
         </div>
-        <footer class="site-footer"><span><span data-brand-name>GW-LINK</span> 订阅中心</span><span>兑换码验证 · 账号确认 · 进度查询</span></footer>
+        <footer class="site-footer"><span><span data-brand-name>GW-LINK</span> 订阅中心</span><span>ChatGPT · Gemini · Claude 自助兑换</span></footer>
     </div>
 
     <script src="/client.js" defer></script>
-    <script src="/redeem.js?v=0.0.2" defer></script>
+    <script src="/redeem.js?v=0.0.3" defer></script>
 </body>
 </html>

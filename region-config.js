@@ -18,6 +18,9 @@ const SUPPORTED_REGIONS = Object.keys(REGION_CONFIG);
 /** Gemini 银行卡池直付支持的地区（按优先性价比排序） */
 const GEMINI_SUPPORTED_REGIONS = Object.freeze(['PH', 'ID', 'US']);
 
+/** Claude 银行卡池直付支持的地区（US 默认免税直付美元） */
+const CLAUDE_SUPPORTED_REGIONS = Object.freeze(['US', 'SG', 'PH', 'ID', 'MY']);
+
 /**
  * Gemini 各套餐按币种设置的硬性扣款上限（防止账号原付款资料为高价区导致误扣）
  */
@@ -44,12 +47,50 @@ const GEMINI_PRICE_CAPS = Object.freeze({
     })
 });
 
+/**
+ * Claude 各套餐按币种设置的硬性扣款上限（防止误选年付或错档导致超额扣款）
+ */
+const CLAUDE_PRICE_CAPS = Object.freeze({
+    claude_pro: Object.freeze({
+        USD: 25,
+        PHP: 1450,
+        IDR: 400000,
+        SGD: 35,
+        MYR: 115
+    }),
+    claude_max_5x: Object.freeze({
+        USD: 115,
+        PHP: 6800,
+        IDR: 2150000,
+        SGD: 155,
+        MYR: 520
+    }),
+    claude_max_20x: Object.freeze({
+        USD: 225,
+        PHP: 13500,
+        IDR: 4200000,
+        SGD: 310,
+        MYR: 1050
+    })
+});
+
 function isGeminiSupportedRegion(regionCode) {
     return GEMINI_SUPPORTED_REGIONS.includes(String(regionCode || '').trim().toUpperCase());
 }
 
+function isClaudeSupportedRegion(regionCode) {
+    return CLAUDE_SUPPORTED_REGIONS.includes(String(regionCode || '').trim().toUpperCase());
+}
+
 function getGeminiPriceCap(planType, currency) {
     const planCaps = GEMINI_PRICE_CAPS[String(planType || '').trim()];
+    if (!planCaps) return null;
+    const cur = String(currency || '').trim().toUpperCase();
+    return Object.hasOwn(planCaps, cur) ? planCaps[cur] : null;
+}
+
+function getClaudePriceCap(planType, currency) {
+    const planCaps = CLAUDE_PRICE_CAPS[String(planType || '').trim()];
     if (!planCaps) return null;
     const cur = String(currency || '').trim().toUpperCase();
     return Object.hasOwn(planCaps, cur) ? planCaps[cur] : null;
@@ -75,6 +116,26 @@ function checkGeminiPriceCap(planType, currency, amount) {
     return { ok: true, cap };
 }
 
+function checkClaudePriceCap(planType, currency, amount) {
+    const cur = String(currency || '').trim().toUpperCase();
+    const num = Number(amount);
+    if (!cur || !Number.isFinite(num) || num <= 0) {
+        return { ok: false, cap: null, reason: '未能识别 Claude 页面扣款金额或币种，已拒绝继续支付' };
+    }
+    const cap = getClaudePriceCap(planType, cur);
+    if (cap == null) {
+        return { ok: false, cap: null, reason: `不支持的 Claude 结算币种 ${cur}（仅允许 USD / PHP / IDR / SGD / MYR）` };
+    }
+    if (num > cap) {
+        return {
+            ok: false,
+            cap,
+            reason: `Claude 页面金额 ${cur} ${num} 超过该套餐月付上限 ${cur} ${cap}（可能误选年付或错档，已拦截）`
+        };
+    }
+    return { ok: true, cap };
+}
+
 /** 默认支付地区 */
 const DEFAULT_REGION = 'PH';
 
@@ -86,7 +147,10 @@ const PLAN_TYPE_LABELS = {
     gemini_ai_pro: 'Google AI Pro（Gemini）',
     gemini_ultra_5x: 'Google AI Ultra 5x（Gemini）',
     gemini_ultra_20x: 'Google AI Ultra 20x（Gemini）',
-    gemini_ai_ultra: 'Google AI Ultra（Gemini）'
+    gemini_ai_ultra: 'Google AI Ultra（Gemini）',
+    claude_pro: 'Claude Pro',
+    claude_max_5x: 'Claude Max 5x',
+    claude_max_20x: 'Claude Max 20x'
 };
 
 /**
@@ -137,13 +201,18 @@ module.exports = {
     REGION_CONFIG,
     SUPPORTED_REGIONS,
     GEMINI_SUPPORTED_REGIONS,
+    CLAUDE_SUPPORTED_REGIONS,
     GEMINI_PRICE_CAPS,
+    CLAUDE_PRICE_CAPS,
     DEFAULT_REGION,
     PLAN_TYPE_LABELS,
     isSupportedRegion,
     isGeminiSupportedRegion,
+    isClaudeSupportedRegion,
     getGeminiPriceCap,
+    getClaudePriceCap,
     checkGeminiPriceCap,
+    checkClaudePriceCap,
     getRegionConfig,
     getRegionBilling,
     getRegionBrowserProfile,

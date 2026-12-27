@@ -40,19 +40,73 @@ body.recharge-page { background: var(--bg-page); }
 .utility-link { color: var(--text-secondary); text-decoration: none; font-size: 13px; padding: 10px 0; }
 .utility-link span { margin-left: 10px; }
 .platform-nav {
-    display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px;
+    display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px;
 }
-.platform-nav a {
-    flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 4px;
-    padding: 12px 16px; border: 1px solid var(--glass-border); border-radius: 10px;
-    background: white; color: var(--text-main); text-decoration: none;
+.platform-nav a,
+.platform-nav .platform-tab {
+    flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+    padding: 14px 18px; border: 1.5px solid var(--glass-border); border-radius: 12px;
+    background: white; color: var(--text-main); text-decoration: none; text-align: left; cursor: pointer;
+    transition: border-color .15s, background-color .15s, box-shadow .15s;
 }
-.platform-nav a:hover, .platform-nav a[aria-current="page"] {
+.platform-nav a:hover,
+.platform-nav a[aria-current="page"],
+.platform-nav .platform-tab:hover,
+.platform-nav .platform-tab[aria-selected="true"] {
     border-color: var(--primary); background: var(--primary-soft);
+    box-shadow: 0 4px 14px rgba(36, 88, 211, .08);
 }
-.platform-nav a[aria-current="page"] strong { color: var(--primary); }
-.platform-nav strong { font-size: 16px; }
+.platform-nav a[aria-current="page"] strong,
+.platform-nav .platform-tab[aria-selected="true"] strong { color: var(--primary); }
+.platform-nav strong { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .platform-nav span { font-size: 12px; color: var(--text-secondary); }
+.platform-badge { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: #e8effd; color: var(--primary); }
+
+/* 首页三平台傻瓜式充值指引卡片 */
+.guide-panel { display: none; }
+.guide-panel.active { display: block; }
+.guide-card {
+    background: white; border: 1px solid #dce3ef; border-radius: 16px; padding: 22px 22px 18px;
+    box-shadow: var(--shadow); margin-bottom: 20px;
+}
+.guide-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.guide-card-head h2 { font-size: 17px; font-weight: 700; color: var(--text-main); margin: 0; }
+.guide-plan-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.guide-plan-pill {
+    font-size: 12px; font-weight: 600; color: #26488a; background: #eef3ff; border: 1px solid #d7e3fc;
+    border-radius: 999px; padding: 4px 10px;
+}
+.guide-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.guide-step { display: flex; gap: 12px; align-items: flex-start; }
+.guide-step-num {
+    flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%;
+    background: var(--primary); color: white; font-size: 13px; font-weight: 700;
+    display: grid; place-items: center; margin-top: 1px;
+}
+.guide-step-body { flex: 1; min-width: 0; }
+.guide-step-title { font-size: 14px; font-weight: 700; color: var(--text-main); margin: 0 0 4px; }
+.guide-step-desc { font-size: 13px; line-height: 1.75; color: var(--text-secondary); margin: 0; }
+.guide-step-desc code {
+    background: #f1f4fa; color: #1d3a78; padding: 1px 6px; border-radius: 5px;
+    font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.guide-step-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.guide-step-links a {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border: 1px solid #cddcfa; border-radius: 8px; background: var(--primary-soft);
+    color: var(--primary); font-size: 12px; font-weight: 600; text-decoration: none;
+}
+.guide-step-links a:hover { background: #dfeaff; }
+.guide-step-links a.guide-link-primary {
+    background: var(--primary); border-color: var(--primary); color: white;
+}
+.guide-step-links a.guide-link-primary:hover { background: var(--primary-hover); }
+.guide-tip {
+    margin-top: 16px; padding: 11px 13px; border-radius: 10px;
+    background: #fffbeb; border: 1px solid #f5dfa2; color: #7a4f06;
+    font-size: 12px; line-height: 1.7;
+}
+.guide-tip strong { color: #5c3a00; }
 .workspace-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 72px; align-items: start; padding: 54px 0; }
 .workspace-intro { padding-top: 12px; min-width: 0; }
 .workspace-intro .site-hero { text-align: left; margin-bottom: 32px; }

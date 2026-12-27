@@ -53,11 +53,53 @@ const GEMINI_PLAN_CONFIG = Object.freeze({
         excludePatterns: Object.freeze([])
     })
 });
+const CLAUDE_PRO = 'claude_pro';
+const CLAUDE_MAX_5X = 'claude_max_5x';
+const CLAUDE_MAX_20X = 'claude_max_20x';
+const CLAUDE_PLAN_CONFIG = Object.freeze({
+    [CLAUDE_PRO]: Object.freeze({
+        planType: CLAUDE_PRO,
+        planName: 'claude_pro',
+        label: 'Claude Pro',
+        defaultRegion: 'US',
+        regions: Object.freeze(['US', 'SG', 'PH', 'ID', 'MY']),
+        tierRank: 1,
+        isMax: false,
+        tierOptionPattern: null,
+        expectedUsd: 20,
+        titlePatterns: Object.freeze([/\bPro\b/i, /Claude\s+Pro/i])
+    }),
+    [CLAUDE_MAX_5X]: Object.freeze({
+        planType: CLAUDE_MAX_5X,
+        planName: 'claude_max_5x',
+        label: 'Claude Max 5x',
+        defaultRegion: 'US',
+        regions: Object.freeze(['US', 'SG', 'PH', 'ID', 'MY']),
+        tierRank: 2,
+        isMax: true,
+        tierOptionPattern: /5x|\$100|100\s*\/\s*m/i,
+        expectedUsd: 100,
+        titlePatterns: Object.freeze([/\bMax\b/i, /Claude\s+Max/i])
+    }),
+    [CLAUDE_MAX_20X]: Object.freeze({
+        planType: CLAUDE_MAX_20X,
+        planName: 'claude_max_20x',
+        label: 'Claude Max 20x',
+        defaultRegion: 'US',
+        regions: Object.freeze(['US', 'SG', 'PH', 'ID', 'MY']),
+        tierRank: 3,
+        isMax: true,
+        tierOptionPattern: /20x|\$200|200\s*\/\s*m|10x/i,
+        expectedUsd: 200,
+        titlePatterns: Object.freeze([/\bMax\b/i, /Claude\s+Max/i, /Claude\s+Ultra/i])
+    })
+});
 const isGeminiPlan = type => Object.hasOwn(GEMINI_PLAN_CONFIG, type);
+const isClaudePlan = type => Object.hasOwn(CLAUDE_PLAN_CONFIG, type);
 const invalid = message => Object.assign(new Error(message), { status: 400 });
 const unavailable = message => Object.assign(new Error(message), { status: 503 });
 function planType(value = 'plus') {
-    if (!isGeminiPlan(value) && !Object.hasOwn(PLAN_NAME_MAP, value)) throw invalid('不支持的套餐类型');
+    if (!isGeminiPlan(value) && !isClaudePlan(value) && !Object.hasOwn(PLAN_NAME_MAP, value)) throw invalid('不支持的套餐类型');
     return value;
 }
 function resolveGeminiPlan(type) {
@@ -65,15 +107,22 @@ function resolveGeminiPlan(type) {
     if (!isGeminiPlan(key)) throw invalid('非 Gemini 套餐类型');
     return GEMINI_PLAN_CONFIG[key];
 }
+function resolveClaudePlan(type) {
+    const key = planType(type);
+    if (!isClaudePlan(key)) throw invalid('非 Claude 套餐类型');
+    return CLAUDE_PLAN_CONFIG[key];
+}
 function resolvePlanName(type) {
     const key = planType(type);
     if (isGeminiPlan(key)) return GEMINI_PLAN_CONFIG[key].planName;
+    if (isClaudePlan(key)) return CLAUDE_PLAN_CONFIG[key].planName;
     return PLAN_NAME_MAP[key];
 }
 function resolveCheckoutPlan(type, override) {
     const expected = resolvePlanName(type);
     const value = String(override || '').trim();
     if (isGeminiPlan(type) && value && value !== expected) throw invalid(`Gemini 套餐必须使用 ${expected}`);
+    if (isClaudePlan(type) && value && value !== expected) throw invalid(`Claude 套餐必须使用 ${expected}`);
     if (type === 'pro_500' && value && value !== expected) throw invalid(`Pro 500 必须使用 ${expected} 套餐`);
     return value || expected;
 }
@@ -82,6 +131,10 @@ async function resolvePaymentPlan(api, type, apiConfig) {
     if (isGeminiPlan(type)) {
         const cfg = GEMINI_PLAN_CONFIG[type];
         return { platform: 'gemini', planType: type, planName: cfg.planName, apiPlanKey: '', regions: cfg.regions };
+    }
+    if (isClaudePlan(type)) {
+        const cfg = CLAUDE_PLAN_CONFIG[type];
+        return { platform: 'claude', planType: type, planName: cfg.planName, apiPlanKey: '', regions: cfg.regions };
     }
     const planName = resolvePlanName(type);
     if (type !== 'pro_500') return { planName, apiPlanKey: API_PLAN_MAP[type] };
@@ -95,4 +148,4 @@ async function resolvePaymentPlan(api, type, apiConfig) {
     }
     return { planName, apiPlanKey: '' };
 }
-module.exports = { PLAN_NAME_MAP, GEMINI_AI_PRO, GEMINI_ULTRA_5X, GEMINI_ULTRA_20X, GEMINI_AI_ULTRA, GEMINI_PLAN_CONFIG, isGeminiPlan, planType, resolveGeminiPlan, resolvePlanName, resolveCheckoutPlan, resolvePaymentPlan };
+module.exports = { PLAN_NAME_MAP, GEMINI_AI_PRO, GEMINI_ULTRA_5X, GEMINI_ULTRA_20X, GEMINI_AI_ULTRA, GEMINI_PLAN_CONFIG, CLAUDE_PRO, CLAUDE_MAX_5X, CLAUDE_MAX_20X, CLAUDE_PLAN_CONFIG, isGeminiPlan, isClaudePlan, planType, resolveGeminiPlan, resolveClaudePlan, resolvePlanName, resolveCheckoutPlan, resolvePaymentPlan };

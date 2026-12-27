@@ -9,11 +9,12 @@ const WebSocket = require('ws');
 const axios = require('axios');
 const store = require('./mysql-store');
 const runtimeLog = require('./runtime-log');
-const { REGION_CONFIG, GEMINI_SUPPORTED_REGIONS, isSupportedRegion, isGeminiSupportedRegion, getPlanTypeLabel } = require('./region-config');
+const { REGION_CONFIG, GEMINI_SUPPORTED_REGIONS, CLAUDE_SUPPORTED_REGIONS, isSupportedRegion, isGeminiSupportedRegion, isClaudeSupportedRegion, getPlanTypeLabel } = require('./region-config');
 const taxFreeAddress = require('./tax-free-address');
 const { testProxyUrl, normalizeProxyLines } = require('./proxy-pool');
 const { extractSessionPreview, extractAccessTokenFromRaw, parseSessionJson, extractEmailFromSession } = require('./session-auth');
 const { validateGeminiSessionInput, extractGeminiSessionPreview, extractGeminiEmail } = require('./gemini-session-auth');
+const { validateClaudeSessionInput, extractClaudeSessionPreview, extractClaudeEmail } = require('./claude-session-auth');
 const { notifyTelegramEvent, notifyAdminSecurityEvent, sendTelegramLoginCode, sendTelegramTest, isCardPoolExhaustedIssue } = require('./telegram-notify');
 const adminAuth = require('./admin-auth');
 const { buildAdminLoginUrl, buildAdminPanelUrl } = require('./admin-paths');
@@ -1090,6 +1091,7 @@ function getCheckoutProgress(output, status = 'running') {
         ['代理连接成功! 代理公网 IP', 5],
         ['[1] 准备自助充值', 8],
         ['[1] 准备 Gemini 自助充值', 8],
+        ['[1] 准备 Claude 自助充值', 8],
         ['Session 登录成功', 15],
         ['账号资格预检通过', 25],
         ['正在通过 API 创建 Checkout', 20],
@@ -1104,6 +1106,8 @@ function getCheckoutProgress(output, status = 'running') {
         ['[Gemini/Pay] 开始 Google Pay 卡池支付', 50],
         ['[Gemini/Pay] Step 9', 80],
         ['GEMINI_PAYMENT_SUBMITTED', 82],
+        ['[Claude/Pay] 开始 Stripe 银行卡池支付', 50],
+        ['STRIPE_PAYMENT_SUBMITTED', 82],
         ['正在使用 Stripe 信用卡卡池支付流程', 40],
         ['最终校验：支付成功!', 100],
         ['PAYMENT_SUCCESS', 100]
@@ -1662,8 +1666,15 @@ app.get('/gemini', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'gemini.html'));
 });
 
+app.get('/claude', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'claude.html'));
+});
+
 app.get('/subscription', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', req.query.platform === 'gemini' ? 'gemini-subscription.html' : 'subscription.html'));
+    const file = req.query.platform === 'gemini'
+        ? 'gemini-subscription.html'
+        : (req.query.platform === 'claude' ? 'claude-subscription.html' : 'subscription.html');
+    res.sendFile(path.join(__dirname, 'public', file));
 });
 
 app.get('/api/public/payment-region', async (req, res) => {
@@ -1694,7 +1705,8 @@ app.get('/api/public/runtime', async (req, res) => {
                 active_foreground_jobs: activeForegroundJobs.size,
                 max_foreground_jobs: Math.max(1, Number(maxConcurrentActivations || 1)),
                 maintenance: Boolean(maintenance.enabled),
-                gemini: { mode: 'card_pool', regions: GEMINI_SUPPORTED_REGIONS, pro: true, ultra: true, ultra_5x: true, ultra_20x: true }
+                gemini: { mode: 'card_pool', regions: GEMINI_SUPPORTED_REGIONS, pro: true, ultra: true, ultra_5x: true, ultra_20x: true },
+                claude: { mode: 'card_pool', regions: CLAUDE_SUPPORTED_REGIONS, pro: true, max_5x: true, max_20x: true }
             }
         });
     } catch (error) {
@@ -1953,6 +1965,7 @@ app.get('/api/admin/data', async (req, res) => {
         const system = await getSystemMetrics();
         data.runtime = {
             gemini: { mode: 'card_pool', regions: GEMINI_SUPPORTED_REGIONS, pro: true, ultra: true, ultra_5x: true, ultra_20x: true },
+            claude: { mode: 'card_pool', regions: CLAUDE_SUPPORTED_REGIONS, pro: true, max_5x: true, max_20x: true },
             active_activation_jobs: getTotalActiveJobs(),
             active_foreground_jobs: activeForegroundJobs.size,
             system,
@@ -2650,7 +2663,10 @@ app.get('/api/admin/checkout/plans', async (req, res) => {
                 gemini_ai_pro: 'google_ai_pro',
                 gemini_ultra_5x: 'google_ai_ultra_5x',
                 gemini_ultra_20x: 'google_ai_ultra_20x',
-                gemini_ai_ultra: 'google_ai_ultra'
+                gemini_ai_ultra: 'google_ai_ultra',
+                claude_pro: 'claude_pro',
+                claude_max_5x: 'claude_max_5x',
+                claude_max_20x: 'claude_max_20x'
             },
             resolved: {
                 plus: store.resolvePlanName('plus'),
@@ -2660,9 +2676,13 @@ app.get('/api/admin/checkout/plans', async (req, res) => {
                 gemini_ai_pro: 'google_ai_pro',
                 gemini_ultra_5x: 'google_ai_ultra_5x',
                 gemini_ultra_20x: 'google_ai_ultra_20x',
-                gemini_ai_ultra: 'google_ai_ultra'
+                gemini_ai_ultra: 'google_ai_ultra',
+                claude_pro: 'claude_pro',
+                claude_max_5x: 'claude_max_5x',
+                claude_max_20x: 'claude_max_20x'
             },
             gemini_regions: GEMINI_SUPPORTED_REGIONS,
+            claude_regions: CLAUDE_SUPPORTED_REGIONS,
             region: regionCode,
             currency: config.currency,
             label: config.label
@@ -2685,16 +2705,24 @@ app.post('/api/admin/checkout/generate', async (req, res) => {
 
         const planType = String(body.plan_type || 'plus').trim();
         const isGemini = plans.isGeminiPlan(planType);
+        const isClaude = plans.isClaudePlan(planType);
         const planNameOverride = body.plan_name ? String(body.plan_name).trim() : '';
         const resolvedPlanName = plans.resolveCheckoutPlan(planType, planNameOverride);
-        const defaultRegion = isGemini ? plans.resolveGeminiPlan(planType).defaultRegion : await store.getPaymentRegion();
+        const defaultRegion = isGemini
+            ? plans.resolveGeminiPlan(planType).defaultRegion
+            : (isClaude ? plans.resolveClaudePlan(planType).defaultRegion : await store.getPaymentRegion());
         const regionCode = String(body.country || body.region || defaultRegion).toUpperCase();
-        if (isGemini ? !isGeminiSupportedRegion(regionCode) : !isSupportedRegion(regionCode)) {
+        const regionAllowed = isGemini
+            ? isGeminiSupportedRegion(regionCode)
+            : (isClaude ? isClaudeSupportedRegion(regionCode) : isSupportedRegion(regionCode));
+        if (!regionAllowed) {
             return res.status(400).json({
                 success: false,
                 error: isGemini
                     ? `Gemini 仅支持地区: ${GEMINI_SUPPORTED_REGIONS.join(' / ')}（收到: ${regionCode}）`
-                    : `不支持的地区: ${regionCode}`
+                    : (isClaude
+                        ? `Claude 仅支持地区: ${CLAUDE_SUPPORTED_REGIONS.join(' / ')}（收到: ${regionCode}）`
+                        : `不支持的地区: ${regionCode}`)
             });
         }
 
@@ -2707,6 +2735,12 @@ app.post('/api/admin/checkout/generate', async (req, res) => {
                 return res.status(400).json({ success: false, error: gemCheck.message });
             }
             email = gemCheck.email || extractGeminiEmail(rawSession);
+        } else if (isClaude) {
+            const claudeCheck = validateClaudeSessionInput(rawSession);
+            if (!claudeCheck.valid) {
+                return res.status(400).json({ success: false, error: claudeCheck.message });
+            }
+            email = claudeCheck.email || extractClaudeEmail(rawSession);
         } else {
             const sessionJson = parseSessionJson(rawSession);
             token = normalizeSessionToken(rawSession);
@@ -2724,8 +2758,11 @@ app.post('/api/admin/checkout/generate', async (req, res) => {
         if (updater.gate) return res.status(503).json({ success: false, message: '系统正在切换版本，请稍后再试' });
         admissionKey = `checkout-admission-${crypto.randomUUID()}`;
         reserveForegroundSlot(admissionKey);
+        const tokenPreview = isGemini
+            ? extractGeminiSessionPreview(storedSession)
+            : (isClaude ? extractClaudeSessionPreview(storedSession) : extractSessionPreview(storedSession));
         const task = await store.createTaskLog({
-            tokenPreview: isGemini ? extractGeminiSessionPreview(storedSession) : extractSessionPreview(storedSession),
+            tokenPreview,
             sessionPayload: storedSession,
             cdkCode: '[checkout-debug]',
             phone: null,
@@ -2734,15 +2771,18 @@ app.post('/api/admin/checkout/generate', async (req, res) => {
             progress: 5
         });
 
+        const platformLabel = isGemini ? 'Gemini' : (isClaude ? 'Claude' : 'ChatGPT');
         await store.updateTaskLog(task.jobKey, {
             status: 'running',
-            message: `${isGemini ? 'Gemini 调试' : '支付链接调试'}：${planType} / ${regionCode}`,
+            message: `${isGemini || isClaude ? `${platformLabel} 调试` : '支付链接调试'}：${planType} / ${regionCode}`,
             progress: 5
         });
 
-        logTask(task.jobKey, `${isGemini ? 'Gemini' : 'ChatGPT'} 支付调试任务已创建 plan=${planType} plan_name=${resolvedPlanName} region=${regionCode} email=${email || '-'}`);
+        logTask(task.jobKey, `${platformLabel} 支付调试任务已创建 plan=${planType} plan_name=${resolvedPlanName} region=${regionCode} email=${email || '-'}`);
         if (isGemini) {
             spawnGeminiDebugWorker({ task, sessionRaw: storedSession, planType, region: regionCode, email });
+        } else if (isClaude) {
+            spawnClaudeDebugWorker({ task, sessionRaw: storedSession, planType, region: regionCode, email });
         } else {
             spawnCheckoutDebugWorker({
                 task,
@@ -3084,6 +3124,10 @@ async function validateIssuablePlan(planType) {
         plans.resolveGeminiPlan(planType);
         return;
     }
+    if (plans.isClaudePlan(planType)) {
+        plans.resolveClaudePlan(planType);
+        return;
+    }
     await plans.resolvePaymentPlan(gptApi, planType, planType === 'pro_500' ? await store.getGptApiConfig() : null);
 }
 
@@ -3156,7 +3200,8 @@ app.delete('/api/admin/cdks/:cdk', requireSecondaryAuth, async (req, res) => {
 app.get('/api/admin/billing', async (req, res) => {
     try {
         await ensureStoreReady();
-        const filters = { platform: req.query.platform === 'gemini' ? 'gemini' : 'chatgpt' };
+        const platform = ['gemini', 'claude'].includes(req.query.platform) ? req.query.platform : 'chatgpt';
+        const filters = { platform };
         if (req.query.start_date) filters.startDate = req.query.start_date;
         if (req.query.end_date) filters.endDate = req.query.end_date;
         if (req.query.card_last4) filters.cardLast4 = req.query.card_last4;
@@ -3173,7 +3218,8 @@ app.get('/api/admin/billing', async (req, res) => {
 app.get('/api/admin/billing/export', async (req, res) => {
     try {
         await ensureStoreReady();
-        const filters = { platform: req.query.platform === 'gemini' ? 'gemini' : 'chatgpt' };
+        const platform = ['gemini', 'claude'].includes(req.query.platform) ? req.query.platform : 'chatgpt';
+        const filters = { platform };
         if (req.query.start_date) filters.startDate = req.query.start_date;
         if (req.query.end_date) filters.endDate = req.query.end_date;
         if (req.query.card_last4) filters.cardLast4 = req.query.card_last4;
@@ -3607,6 +3653,254 @@ function spawnGeminiActivationWorker({ task, sessionRaw, cdk, cdkDetails, region
             if (shouldRollbackCdk) {
                 await store.markCdkUnused(cdk).catch((error) => {
                     console.error(`[Gemini CDK rollback] ${task.jobKey}:`, error);
+                });
+            }
+            releaseForegroundSlot(task.jobKey);
+            if (getTotalActiveJobs() === 0) {
+                const maintenanceModeState = await store.getMaintenanceModeState();
+                if (maintenanceModeState.enabled && maintenanceModeState.drain) {
+                    await store.setMaintenanceModeState(true, false);
+                }
+            }
+        }
+    })();
+}
+
+function spawnClaudeDebugWorker({ task, sessionRaw, planType, region, email }) {
+    (async () => {
+        const workerScript = path.join(__dirname, 'claude-worker.js');
+        try {
+            const targetRegion = isClaudeSupportedRegion(region)
+                ? String(region).toUpperCase()
+                : plans.resolveClaudePlan(planType).defaultRegion;
+            const proxy = await store.getActiveProxy(targetRegion);
+            logTask(task.jobKey, `Claude 调试按地区 ${targetRegion} 选择代理 proxy=${proxy ? 'yes' : 'no'}`);
+            const runtimeEnv = {
+                ...process.env,
+                CHECKOUT_DEBUG_ONLY: '1',
+                JOB_KEY: task.jobKey,
+                CLAUDE_SESSION_RAW: sessionRaw,
+                CDK_PLAN_TYPE: planType,
+                PAYMENT_REGION_OVERRIDE: targetRegion,
+                CDK_CODE: '',
+                ACTIVATION_EMAIL: email || '',
+                PROXY: proxy || ''
+            };
+
+            const run = await spawnWorkerWithBrowser({
+                jobKey: task.jobKey,
+                runtimeEnv,
+                runScript: (workerEnv) => runCheckoutScript(task.jobKey, workerScript, workerEnv, 1, async (progress) => {
+                    if (progress > 0) {
+                        await store.updateTaskLog(task.jobKey, {
+                            status: 'running',
+                            message: 'Claude 浏览器调试进行中...',
+                            progress: Math.min(progress, 99)
+                        });
+                    }
+                })
+            });
+
+            const analysis = analyzeCheckoutDebugOutput(run.output, run.timedOut);
+            const checkoutUrl = analysis.checkoutUrl || extractCheckoutUrlFromOutput(run.output);
+            const media = extractTaskMediaFromOutput(run.output);
+            const finalStatus = analysis.status || 'failed';
+            const finalProgress = finalStatus === 'success' ? 100 : Math.min(getCheckoutProgress(run.output, finalStatus), 99);
+            const finalMessage = finalStatus === 'success'
+                ? `Claude Stripe 结算页就绪 (${targetRegion})${checkoutUrl ? ` · ${checkoutUrl.slice(0, 80)}` : ''}`
+                : (analysis.message || 'Claude 调试失败');
+
+            await store.updateTaskLog(task.jobKey, {
+                status: finalStatus,
+                message: finalMessage,
+                rawOutput: run.output,
+                progress: finalProgress,
+                failureScreenshots: [...media.screenshots, ...media.videos]
+            });
+
+            logTask(task.jobKey, `Claude 调试结束 status=${finalStatus} screenshots=${media.screenshots.length}`);
+        } catch (error) {
+            console.error(`[Claude Debug] ${task.jobKey}:`, error);
+            logTask(task.jobKey, `Claude 调试异常: ${error.message}`, 'error');
+            await store.updateTaskLog(task.jobKey, {
+                status: 'failed',
+                message: error.message,
+                progress: 0
+            });
+        }
+    })();
+}
+
+function evaluateClaudeRunOutcome(run) {
+    const rawOutput = String(run?.output || '');
+    const paymentSubmitted = rawOutput.includes('STRIPE_PAYMENT_SUBMITTED');
+    let finalStatus = run?.analysis?.status || 'failed';
+    let finalMessage = run?.analysis?.message || 'Claude 开通未完成';
+    let shouldRollbackCdk = true;
+    let renewalCancelFailedDetail = null;
+
+    if (finalStatus === 'manual' && !paymentSubmitted) {
+        finalStatus = 'failed';
+    }
+
+    if (finalStatus === 'success') {
+        shouldRollbackCdk = false;
+        if (rawOutput.includes('AUTO_RENEWAL_CANCELLED')) {
+            finalMessage = `${finalMessage}；已关闭自动续费`.slice(0, 255);
+        } else {
+            const cancelFailMatch = rawOutput.match(/AUTO_RENEWAL_CANCEL_FAILED:\s*(.+)/);
+            renewalCancelFailedDetail = cancelFailMatch ? cancelFailMatch[1].trim() : '未能确认关闭自动续费';
+            finalMessage = `${finalMessage}；自动续费未能关闭，请手动取消`.slice(0, 255);
+        }
+    } else if (finalStatus === 'manual' && paymentSubmitted) {
+        shouldRollbackCdk = false;
+    }
+
+    return {
+        finalStatus,
+        finalMessage,
+        shouldRollbackCdk,
+        paymentSubmitted,
+        renewalCancelFailedDetail
+    };
+}
+
+function spawnClaudeActivationWorker({ task, sessionRaw, cdk, cdkDetails, region, clientIp }) {
+    return (async () => {
+        const workerScript = path.join(__dirname, 'claude-worker.js');
+        let shouldRollbackCdk = true;
+        let lastProgress = 0;
+        const planType = cdkDetails?.plan_type || plans.CLAUDE_PRO;
+        const planCfg = plans.resolveClaudePlan(planType);
+        const targetRegion = isClaudeSupportedRegion(region) ? String(region).toUpperCase() : planCfg.defaultRegion;
+        const accountEmail = extractClaudeEmail(sessionRaw) || task.tokenPreview || '';
+
+        try {
+            const proxy = await store.getActiveProxy(targetRegion);
+            logTask(task.jobKey, `Claude 开通启动 plan=${planType} region=${targetRegion} proxy=${proxy ? 'yes' : 'no'}`);
+            broadcastToTask(task.jobKey, {
+                type: 'progress',
+                jobKey: task.jobKey,
+                progress: 5,
+                status: 'running',
+                message: `正在准备 ${planCfg.label}（${targetRegion}）...`,
+                cdkCode: cdk
+            });
+
+            const runtimeEnv = {
+                ...process.env,
+                JOB_KEY: task.jobKey,
+                CLAUDE_SESSION_RAW: sessionRaw,
+                CDK_CODE: cdk,
+                CDK_PLAN_TYPE: planType,
+                PAYMENT_REGION_OVERRIDE: targetRegion,
+                PROXY: proxy || ''
+            };
+
+            const run = await spawnWorkerWithBrowser({
+                jobKey: task.jobKey,
+                runtimeEnv,
+                runScript: (workerEnv) => runCheckoutScript(task.jobKey, workerScript, workerEnv, 1, async (progress, liveOutput) => {
+                    if (progress > 0) {
+                        const runningProgress = normalizeTaskProgress(progress, 'running', lastProgress);
+                        lastProgress = runningProgress;
+                        const media = liveOutput ? extractTaskMediaFromOutput(liveOutput) : { screenshots: [], videos: [] };
+                        const updatePayload = {
+                            status: 'running',
+                            message: '正在处理 Claude 订阅...',
+                            rawOutput: null,
+                            cdkCode: cdk,
+                            progress: runningProgress
+                        };
+                        if (media.screenshots.length || media.videos.length) {
+                            updatePayload.failureScreenshots = [...media.screenshots, ...media.videos];
+                        }
+                        await store.updateTaskLog(task.jobKey, updatePayload);
+                        broadcastToTask(task.jobKey, {
+                            type: 'progress',
+                            jobKey: task.jobKey,
+                            progress: runningProgress,
+                            status: 'running',
+                            message: '正在处理 Claude 订阅...',
+                            cdkCode: cdk
+                        });
+                    }
+                })
+            });
+
+            const evaluated = evaluateClaudeRunOutcome(run);
+            const { finalStatus, finalMessage, renewalCancelFailedDetail } = evaluated;
+            shouldRollbackCdk = evaluated.shouldRollbackCdk;
+            if (finalStatus === 'success') {
+                await store.resetCdkFailure(cdk);
+                if (clientIp) await store.resetActivationAttemptFailure('ip', clientIp);
+            }
+            const finalProgress = normalizeTaskProgress(finalStatus === 'success' ? 100 : lastProgress, finalStatus, lastProgress);
+            const media = extractTaskMediaFromOutput(run.output);
+
+            await store.updateTaskLog(task.jobKey, {
+                status: finalStatus,
+                message: finalMessage,
+                rawOutput: run.output,
+                cdkCode: cdk,
+                progress: finalProgress,
+                failureScreenshots: [...media.screenshots, ...media.videos]
+            });
+            broadcastToTask(task.jobKey, {
+                type: 'status',
+                jobKey: task.jobKey,
+                status: finalStatus,
+                message: finalMessage,
+                cdkCode: cdk,
+                progress: finalProgress
+            });
+            fireTelegramNotification(finalStatus === 'success' ? 'success' : 'failure', {
+                platform: 'Claude',
+                email: accountEmail,
+                cdk,
+                jobKey: task.jobKey,
+                message: finalMessage
+            });
+            if (finalStatus === 'success' && renewalCancelFailedDetail) {
+                fireTelegramNotification('renewal_cancel_failed', {
+                    platform: 'Claude',
+                    email: accountEmail,
+                    cdk,
+                    jobKey: task.jobKey,
+                    message: `${renewalCancelFailedDetail}。请在 claude.ai/settings/billing 手动取消续费，否则下期会继续扣款`
+                });
+            }
+        } catch (bgError) {
+            console.error(`[Claude Worker Error] ${task.jobKey}:`, bgError);
+            logTask(task.jobKey, `Claude 任务异常: ${bgError.message}`, 'error');
+            const status = shouldRollbackCdk ? 'failed' : 'success';
+            const message = shouldRollbackCdk ? bgError.message : '开通成功，后续记录同步异常，请联系管理员核对';
+            await store.updateTaskLog(task.jobKey, {
+                status,
+                message,
+                rawOutput: bgError.message,
+                cdkCode: cdk,
+                progress: normalizeTaskProgress(lastProgress, status, lastProgress)
+            });
+            broadcastToTask(task.jobKey, {
+                type: 'status',
+                jobKey: task.jobKey,
+                status,
+                message,
+                cdkCode: cdk,
+                progress: normalizeTaskProgress(lastProgress, status, lastProgress)
+            });
+            fireTelegramNotification(status === 'success' ? 'success' : 'failure', {
+                platform: 'Claude',
+                email: accountEmail,
+                cdk,
+                jobKey: task.jobKey,
+                message
+            });
+        } finally {
+            if (shouldRollbackCdk) {
+                await store.markCdkUnused(cdk).catch((error) => {
+                    console.error(`[Claude CDK rollback] ${task.jobKey}:`, error);
                 });
             }
             releaseForegroundSlot(task.jobKey);
@@ -4307,6 +4601,83 @@ async function handleActivationRequest(req, res) {
             });
         }
 
+        // Claude 卡池直付路径（默认 US，支持 Claude Pro / Max 5x / Max 20x）
+        if (plans.isClaudePlan(cdkDetails.plan_type)) {
+            const claudeCheck = validateClaudeSessionInput(rawSession);
+            if (!claudeCheck.valid) {
+                return res.status(400).json({ success: false, message: claudeCheck.message });
+            }
+            const claudePlan = plans.resolveClaudePlan(cdkDetails.plan_type);
+            const requestedRegion = String(req.body?.region || '').trim().toUpperCase();
+            if (requestedRegion && !isClaudeSupportedRegion(requestedRegion)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Claude 仅支持地区: ${CLAUDE_SUPPORTED_REGIONS.join(' / ')}`
+                });
+            }
+            const targetRegion = requestedRegion || claudePlan.defaultRegion;
+            const hasCard = await store.hasAvailableCard();
+            if (!hasCard) {
+                fireTelegramNotification('card_pool_empty', {
+                    platform: 'Claude',
+                    email: claudeCheck.email || '',
+                    cdk,
+                    message: '银行卡池暂无可用卡片，Claude 任务未启动'
+                });
+                return res.status(503).json({
+                    success: false,
+                    message: '银行卡池暂无可用卡片，请先在后台「银行卡池」导入银行卡后再试'
+                });
+            }
+
+            const maxConcurrentActivations = await store.getMaxConcurrentActivations();
+            if (updater.gate) return res.status(503).json({ success: false, message: '系统正在更新，请稍后再试' });
+            if (activeForegroundJobs.size >= maxConcurrentActivations) {
+                return res.status(429).json({ success: false, message: '当前任务已满，请稍后再试；已提交的任务可在查询状态中恢复' });
+            }
+            admissionKey = `admission-${crypto.randomUUID()}`;
+            reserveForegroundSlot(admissionKey);
+            const task = await store.createActivationTask({
+                platform: 'claude',
+                tokenPreview: extractClaudeSessionPreview(rawSession),
+                sessionPayload: rawSession,
+                cdkCode: cdk,
+                phone: null,
+                cardLast4: null,
+                status: 'running',
+                progress: 3
+            });
+            if (!task) {
+                return res.status(403).json({ success: false, message: 'CDK 不可用或已使用，请查询状态' });
+            }
+            if (task.existing) {
+                return res.json({ success: true, jobKey: task.jobKey, message: '已恢复现有任务' });
+            }
+
+            logTask(task.jobKey, `Claude 任务已创建，CDK=${cdk} plan=${cdkDetails.plan_type} region=${targetRegion}`);
+            reserveForegroundSlot(task.jobKey);
+            releaseForegroundSlot(admissionKey);
+            admissionKey = null;
+
+            spawnClaudeActivationWorker({
+                task,
+                sessionRaw: rawSession,
+                cdk,
+                cdkDetails,
+                region: targetRegion,
+                clientIp
+            }).catch((error) => {
+                console.error(`[Claude Activation Worker] ${task.jobKey}:`, error);
+            });
+
+            return res.json({
+                success: true,
+                jobKey: task.jobKey,
+                region: targetRegion,
+                message: 'Claude 开通任务已启动，正在处理中...'
+            });
+        }
+
         const sessionJson = parseSessionJson(rawSession);
         const token = normalizeSessionToken(rawSession);
         if (!token) {
@@ -4442,6 +4813,7 @@ app.post('/api/verify-cdk', cdkRateLimiter, async (req, res) => {
                 }
             }
             const isGemini = plans.isGeminiPlan(cdkData.plan_type);
+            const isClaude = plans.isClaudePlan(cdkData.plan_type);
             return res.json({
                 success: true,
                 data: {
@@ -4451,6 +4823,10 @@ app.post('/api/verify-cdk', cdkRateLimiter, async (req, res) => {
                     ...(isGemini ? {
                         regions: GEMINI_SUPPORTED_REGIONS,
                         default_region: plans.resolveGeminiPlan(cdkData.plan_type).defaultRegion
+                    } : {}),
+                    ...(isClaude ? {
+                        regions: CLAUDE_SUPPORTED_REGIONS,
+                        default_region: plans.resolveClaudePlan(cdkData.plan_type).defaultRegion
                     } : {})
                 }
             });
@@ -4608,7 +4984,7 @@ async function start() {
     });
 }
 
-module.exports = { app, handleActivationRequest, runGptApiWorker, spawnActivationWorker, spawnGeminiActivationWorker, spawnGeminiDebugWorker, evaluateGeminiRunOutcome, activeForegroundJobs, updater };
+module.exports = { app, handleActivationRequest, runGptApiWorker, spawnActivationWorker, spawnGeminiActivationWorker, spawnGeminiDebugWorker, evaluateGeminiRunOutcome, spawnClaudeActivationWorker, spawnClaudeDebugWorker, evaluateClaudeRunOutcome, activeForegroundJobs, updater };
 
 if (require.main !== module) {
     // Imported by checks without starting database migrations or a listener.

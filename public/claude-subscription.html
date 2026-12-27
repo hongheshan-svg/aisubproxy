@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-brand-title="订阅与发票">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>订阅与发票 | GW-LINK</title>
+    <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace.css">
+    <script defer src="/branding.js"></script><script defer src="/client.js"></script>
+</head>
+<body class="recharge-page subscription-page">
+<div class="page-shell">
+    <header class="site-hero compact-hero">
+        <a class="subscription-brand" href="/"><span data-brand-logo data-brand-size="56">GW</span><span data-brand-name>GW-LINK</span></a>
+        <a href="/claude.html" class="back-home-link">返回 Claude 兑换</a><h1>订阅与发票</h1>
+        <nav class="platform-nav" aria-label="账单平台">
+            <a href="/subscription"><strong>ChatGPT</strong></a>
+            <a href="/subscription?platform=gemini"><strong>Gemini</strong></a>
+            <a href="/subscription?platform=claude" aria-current="page"><strong>Claude</strong></a>
+        </nav>
+    </header>
+    <main class="recharge-card">
+        <form id="subLookup" class="input-group">
+            <label for="code">用本站 Claude 兑换码查询订单与开通状态</label>
+            <input id="code" maxlength="32" required autocomplete="off" placeholder="输入 Claude Pro / Max 5x / Max 20x 兑换码">
+            <button class="btn-primary">查询 Claude 订单状态</button>
+        </form>
+        <p id="answer" role="status" style="white-space:pre-line"></p>
+        <h2>订阅管理与付款收据</h2>
+        <p>开通完成后系统会自动尝试关闭下期续费；您也可随时在 Claude 账单设置页查看订阅状态与 Stripe 收据。</p>
+        <div class="subscription-actions">
+            <a class="action-link-btn" href="https://claude.ai/settings/billing" target="_blank" rel="noopener noreferrer">管理 Claude 订阅与账单 ↗</a>
+        </div>
+    </main>
+</div>
+<script defer src="/claude-subscription.js"></script>
+</body></html>

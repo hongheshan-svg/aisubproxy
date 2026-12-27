@@ -2657,9 +2657,11 @@ async function createActivationTask(details) {
             [details.cdkCode], options
         );
         if (running.length) return { jobKey: running[0].job_key, existing: true };
-        const isCodeGemini = Boolean(code.plan_type && code.plan_type.startsWith('gemini_'));
-        const expectGemini = details.platform === 'gemini';
-        if (code.used_at || isCodeGemini !== expectGemini) return null;
+        const codePlatform = code.plan_type?.startsWith('gemini_')
+            ? 'gemini'
+            : (code.plan_type?.startsWith('claude_') ? 'claude' : 'chatgpt');
+        const expectedPlatform = details.platform || 'chatgpt';
+        if (code.used_at || codePlatform !== expectedPlatform) return null;
         await runExecute('UPDATE cdk_codes SET used_at = CURRENT_TIMESTAMP WHERE cdk_code = ?', [details.cdkCode], options);
         return createTaskLog(details, options);
     });
@@ -3407,8 +3409,10 @@ function billingSource(filters) {
 
     if (filters.platform === 'gemini') {
         conditions.push("plan_type LIKE 'gemini_%'");
+    } else if (filters.platform === 'claude') {
+        conditions.push("plan_type LIKE 'claude_%'");
     } else if (filters.platform === 'chatgpt') {
-        conditions.push("plan_type NOT LIKE 'gemini_%'");
+        conditions.push("plan_type NOT LIKE 'gemini_%' AND plan_type NOT LIKE 'claude_%'");
     }
 
     if (filters.startDate) {

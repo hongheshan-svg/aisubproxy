@@ -196,7 +196,7 @@ async function discoverCardInputs(page, timeout = 45000) {
 }
 
 async function prepareCheckoutCardSection(page) {
-    await page.waitForURL(/checkout\/openai_llc|pay\.openai|checkout\.stripe|stripe\.com/i, { timeout: 5000 }).catch(() => {});
+    await page.waitForURL(/checkout\/openai_llc|pay\.openai|checkout\.stripe|stripe\.com|claude\.(?:ai|com)\/upgrade/i, { timeout: 5000 }).catch(() => {});
     await page.getByText(/Configure your plan|Card number|Pay with/i).first()
         .waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
 
@@ -709,9 +709,16 @@ async function completeStripeCardPayment(page, cardInfo, address, options = {}) 
         checkoutDue = await captureCheckoutDueAmount(page, checkoutDue);
         if (checkoutDue?.amount) {
             console.log(`[Stripe] 提交前确认应付: ${checkoutDue.currency || ''} ${checkoutDue.amount}`);
+            if (typeof options.priceCapChecker === 'function') {
+                const capRes = options.priceCapChecker(checkoutDue.currency, checkoutDue.amount);
+                if (capRes && !capRes.ok) {
+                    const screenshotPath = await saveDebugScreenshot(page, 'price_cap_blocked');
+                    return { success: false, error: capRes.reason || '金额超过风控上限，已拦截', screenshot: screenshotPath };
+                }
+            }
         }
 
-        const payResult = await finalizeCheckoutPayment(page, holderName);
+        const payResult = await finalizeCheckoutPayment(page, holderName, { platform: options.platform || 'chatgpt' });
         if (checkoutDue?.amount) {
             payResult.dueAmount = checkoutDue.amount;
             payResult.dueCurrency = checkoutDue.currency;
@@ -834,7 +841,22 @@ async function dismissCheckoutPaymentError(page) {
 /**
  * 提交后并行等待：hCaptcha 弹层 vs 直接拒付（避免无验证拒付时空等 45s）
  */
-async function handlePostSubmitPhase(page) {
+function isStripeRedirectSuccessUrl(url, platform = 'chatgpt') {
+    const u = String(url || '');
+    if (!u) return false;
+    if (u.includes('redirect_status=succeeded')) return true;
+    if (platform === 'claude') {
+        if (!/claude\.(?:ai|com)/i.test(u)) return false;
+        if (/\/login|canceled=true|cancelled=true|\/checkout\//i.test(u)) return false;
+        if (/\/(?:new|onboarding|chat|settings\/billing)\b/i.test(u)) return true;
+        if (/(?:success=true|status=success|session_id=cs_)/i.test(u)) return true;
+        return false;
+    }
+    return /chatgpt\.com/i.test(u) && !/\/checkout\//i.test(u);
+}
+
+async function handlePostSubmitPhase(page, options = {}) {
+    const platform = options.platform || 'chatgpt';
     const overlayWaitMs = Number(process.env.CAPTCHA_OVERLAY_WAIT_MS || 45000);
     const pollMs = Number(process.env.POST_SUBMIT_POLL_MS || 500);
     const startedAt = Date.now();
@@ -847,10 +869,7 @@ async function handlePostSubmitPhase(page) {
     while (Date.now() < deadline) {
         // 优先检查 URL 跳转：避免扣款成功页面卸载 Stripe iframe 时在后续 DOM/iframe 扫描上挂起
         const urlBefore = page.url();
-        if (urlBefore.includes('redirect_status=succeeded')) {
-            return { action: 'success' };
-        }
-        if (/chatgpt\.com/i.test(urlBefore) && !/\/checkout\//i.test(urlBefore)) {
+        if (isStripeRedirectSuccessUrl(urlBefore, platform)) {
             return { action: 'success' };
         }
 
@@ -866,8 +885,7 @@ async function handlePostSubmitPhase(page) {
         }
 
         const urlAfterDecline = page.url();
-        if (urlAfterDecline.includes('redirect_status=succeeded')
-            || (/chatgpt\.com/i.test(urlAfterDecline) && !/\/checkout\//i.test(urlAfterDecline))) {
+        if (isStripeRedirectSuccessUrl(urlAfterDecline, platform)) {
             return { action: 'success' };
         }
 
@@ -878,10 +896,7 @@ async function handlePostSubmitPhase(page) {
         }
 
         const url = page.url();
-        if (url.includes('redirect_status=succeeded')) {
-            return { action: 'success' };
-        }
-        if (/chatgpt\.com/i.test(url) && !/\/checkout\//i.test(url)) {
+        if (isStripeRedirectSuccessUrl(url, platform)) {
             return { action: 'success' };
         }
 
@@ -929,15 +944,17 @@ async function handlePostSubmitPhase(page) {
     return { action: 'continue', captcha: postCaptcha };
 }
 
-async function finalizeCheckoutPayment(page, holderName) {
+async function finalizeCheckoutPayment(page, holderName, options = {}) {
+    const platform = options.platform || 'chatgpt';
     console.log('[Stripe] Step 9: 点击订阅/支付...');
     const submitted = await clickCheckoutSubmitButton(page);
     if (!submitted) {
         const screenshotPath = await saveDebugScreenshot(page, 'submit_not_found');
         return { success: false, error: '无法找到提交/支付按钮', screenshot: screenshotPath };
     }
+    console.log('STRIPE_PAYMENT_SUBMITTED');
 
-    const postResult = await handlePostSubmitPhase(page);
+    const postResult = await handlePostSubmitPhase(page, { platform });
     if (postResult.action === 'declined') {
         return buildDeclinedPaymentResult(page, postResult.declineMsg, postResult.screenshot);
     }
@@ -955,7 +972,7 @@ async function finalizeCheckoutPayment(page, holderName) {
         return { success: true, holderName, screenshot: screenshotPath };
     }
 
-    const paymentOutcome = await waitForPaymentResult(page, holderName);
+    const paymentOutcome = await waitForPaymentResult(page, holderName, { platform });
     if (paymentOutcome.success) {
         console.log('[Stripe] ✅ 支付成功！');
         return {
@@ -982,7 +999,8 @@ async function buildPaymentSuccessResult(page, holderName) {
     return { success: true, holderName, screenshot: screenshotPath };
 }
 
-async function waitForPaymentResult(page, holderName) {
+async function waitForPaymentResult(page, holderName, options = {}) {
+    const platform = options.platform || 'chatgpt';
     const maxSec = Math.round(PAYMENT_RESULT_TIMEOUT_MS / 1000);
     console.log(`[Stripe] Step 10: 等待支付结果（最长 ${maxSec}s，含 Stripe 处理中）...`);
     page.setDefaultTimeout(Math.max(PAYMENT_RESULT_TIMEOUT_MS, 120000));
@@ -1023,13 +1041,8 @@ async function waitForPaymentResult(page, holderName) {
             };
         }
 
-        if (url.includes('redirect_status=succeeded')) {
-            console.log('[Stripe] ✅ URL 含 redirect_status=succeeded');
-            return buildPaymentSuccessResult(page, holderName);
-        }
-
-        if (/chatgpt\.com/i.test(url) && !/\/checkout\//i.test(url)) {
-            console.log('[Stripe] ✅ 已离开 checkout 页面');
+        if (isStripeRedirectSuccessUrl(url, platform)) {
+            console.log('[Stripe] ✅ 已确认跳转到支付成功页面');
             return buildPaymentSuccessResult(page, holderName);
         }
 
@@ -3053,5 +3066,6 @@ module.exports = {
     captureCheckoutDueAmount,
     selectNativeOptionFast,
     matchesTargetBillingCountry,
-    getBillingFieldStatus
+    getBillingFieldStatus,
+    isStripeRedirectSuccessUrl
 };

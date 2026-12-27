@@ -2682,6 +2682,9 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                             <option value="gemini_ultra_5x">Google AI Ultra 5x — google_ai_ultra_5x</option>
                             <option value="gemini_ultra_20x">Google AI Ultra 20x — google_ai_ultra_20x</option>
                             <option value="gemini_ai_ultra">Google AI Ultra — google_ai_ultra</option>
+                            <option value="claude_pro">Claude Pro — claude_pro</option>
+                            <option value="claude_max_5x">Claude Max 5x — claude_max_5x</option>
+                            <option value="claude_max_20x">Claude Max 20x — claude_max_20x</option>
                         </select>
                     </div>
                     <div class="form-group" style="margin-bottom: 0;">
@@ -2863,6 +2866,11 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                                 <option value="gemini_ultra_20x">Google AI Ultra 20x</option>
                                 <option value="gemini_ai_ultra">Google AI Ultra</option>
                             </optgroup>
+                            <optgroup label="Claude">
+                                <option value="claude_pro">Claude Pro</option>
+                                <option value="claude_max_5x">Claude Max 5x</option>
+                                <option value="claude_max_20x">Claude Max 20x</option>
+                            </optgroup>
                         </select>
                         <input type="number" id="cdk_count" value="1" min="1" max="100" class="asset-input"
                             style="width: 80px;">
@@ -2914,6 +2922,9 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                             <button class="filter-option" onclick="selectCdkPlanTypeFilter('gemini_ultra_5x', 'Google AI Ultra 5x')">Google AI Ultra 5x</button>
                             <button class="filter-option" onclick="selectCdkPlanTypeFilter('gemini_ultra_20x', 'Google AI Ultra 20x')">Google AI Ultra 20x</button>
                             <button class="filter-option" onclick="selectCdkPlanTypeFilter('gemini_ai_ultra', 'Google AI Ultra')">Google AI Ultra</button>
+                            <button class="filter-option" onclick="selectCdkPlanTypeFilter('claude_pro', 'Claude Pro')">Claude Pro</button>
+                            <button class="filter-option" onclick="selectCdkPlanTypeFilter('claude_max_5x', 'Claude Max 5x')">Claude Max 5x</button>
+                            <button class="filter-option" onclick="selectCdkPlanTypeFilter('claude_max_20x', 'Claude Max 20x')">Claude Max 20x</button>
                         </div>
                     </div>
                     <button class="btn btn-success" onclick="togglePageSelection('cdk')">
@@ -3149,6 +3160,7 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                         <select id="billing_platform" class="asset-input" onchange="switchBillingPlatform()">
                             <option value="chatgpt">ChatGPT</option>
                             <option value="gemini">Gemini</option>
+                            <option value="claude">Claude</option>
                         </select>
                     </div>
                     <div class="form-group" style="margin-bottom:0;">
@@ -3175,6 +3187,9 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                             <option value="gemini_ultra_5x" hidden>Google AI Ultra 5x</option>
                             <option value="gemini_ultra_20x" hidden>Google AI Ultra 20x</option>
                             <option value="gemini_ai_ultra" hidden>Google AI Ultra</option>
+                            <option value="claude_pro" hidden>Claude Pro</option>
+                            <option value="claude_max_5x" hidden>Claude Max 5x</option>
+                            <option value="claude_max_20x" hidden>Claude Max 20x</option>
                         </select>
                     </div>
                     <div class="form-group" style="margin-bottom:0;">
@@ -6104,15 +6119,16 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                 const usedAt = typeof cdk === 'string' ? null : cdk.used_at;
                 const sessionPreview = typeof cdk === 'string' ? null : (cdk.session_preview || null);
 
-                const planTypeLabel = { plus: 'Plus', pro_5x: 'Pro 100', pro_20x: 'Pro 200', pro_500: 'Pro 500', gemini_ai_pro: 'Google AI Pro', gemini_ultra_5x: 'Google AI Ultra 5x', gemini_ultra_20x: 'Google AI Ultra 20x', gemini_ai_ultra: 'Google AI Ultra' }[planType] || 'Plus';
-                const planTypeColor = { plus: '#2563eb', pro_5x: '#8b5cf6', pro_20x: '#ec4899', pro_500: '#b87916', gemini_ai_pro: '#0f766e', gemini_ultra_5x: '#0284c7', gemini_ultra_20x: '#7c3aed', gemini_ai_ultra: '#7c3aed' }[planType] || '#2563eb';
-                const planTypeBg = { plus: 'rgba(37, 99, 235, 0.12)', pro_5x: 'rgba(139, 92, 246, 0.12)', pro_20x: 'rgba(236, 72, 153, 0.12)', pro_500: 'rgba(184, 121, 22, 0.12)', gemini_ai_pro: 'rgba(15, 118, 110, 0.12)', gemini_ultra_5x: 'rgba(2, 132, 199, 0.12)', gemini_ultra_20x: 'rgba(124, 58, 237, 0.12)', gemini_ai_ultra: 'rgba(124, 58, 237, 0.12)' }[planType] || 'rgba(37, 99, 235, 0.12)';
+                const planTypeLabel = { plus: 'Plus', pro_5x: 'Pro 100', pro_20x: 'Pro 200', pro_500: 'Pro 500', gemini_ai_pro: 'Google AI Pro', gemini_ultra_5x: 'Google AI Ultra 5x', gemini_ultra_20x: 'Google AI Ultra 20x', gemini_ai_ultra: 'Google AI Ultra', claude_pro: 'Claude Pro', claude_max_5x: 'Claude Max 5x', claude_max_20x: 'Claude Max 20x' }[planType] || 'Plus';
+                const planTypeColor = { plus: '#2563eb', pro_5x: '#8b5cf6', pro_20x: '#ec4899', pro_500: '#b87916', gemini_ai_pro: '#0f766e', gemini_ultra_5x: '#0284c7', gemini_ultra_20x: '#7c3aed', gemini_ai_ultra: '#7c3aed', claude_pro: '#d97706', claude_max_5x: '#ea580c', claude_max_20x: '#b45309' }[planType] || '#2563eb';
+                const planTypeBg = { plus: 'rgba(37, 99, 235, 0.12)', pro_5x: 'rgba(139, 92, 246, 0.12)', pro_20x: 'rgba(236, 72, 153, 0.12)', pro_500: 'rgba(184, 121, 22, 0.12)', gemini_ai_pro: 'rgba(15, 118, 110, 0.12)', gemini_ultra_5x: 'rgba(2, 132, 199, 0.12)', gemini_ultra_20x: 'rgba(124, 58, 237, 0.12)', gemini_ai_ultra: 'rgba(124, 58, 237, 0.12)', claude_pro: 'rgba(217, 119, 6, 0.12)', claude_max_5x: 'rgba(234, 88, 12, 0.12)', claude_max_20x: 'rgba(180, 83, 9, 0.12)' }[planType] || 'rgba(37, 99, 235, 0.12)';
+                const cdkPlatform = planType.startsWith('gemini_') ? 'gemini' : (planType.startsWith('claude_') ? 'claude' : 'chatgpt');
 
                 return `
                 <tr>
                     <td class="select-cell"><input type="checkbox" ${selectedItems.cdk.has(code) ? 'checked' : ''} onchange="toggleSelection('cdk', '${code}', this.checked)"></td>
                     <td><span class="cdk-copy" onclick="copyCDK('${code}')"><code>${escapeHtml(code)}</code><i data-lucide="copy"></i></span>
-                        <button class="btn" style="margin-left:6px;padding:3px 8px;font-size:12px;" data-code="${escapeHtml(code)}" data-platform="${planType.startsWith('gemini_') ? 'gemini' : 'chatgpt'}" onclick="copyRedemptionLink(this)">复制链接</button></td>
+                        <button class="btn" style="margin-left:6px;padding:3px 8px;font-size:12px;" data-code="${escapeHtml(code)}" data-platform="${cdkPlatform}" onclick="copyRedemptionLink(this)">复制链接</button></td>
                     <td style="text-align:center"><span class="status-badge" style="background: ${planTypeBg}; color: ${planTypeColor}">${planTypeLabel}</span></td>
                     <td><code>${sessionPreview ? escapeHtml(sessionPreview) : '-'}</code></td>
                     <td style="text-align:center"><span class="readonly-switch ${shipped ? 'active' : ''}" title="${shipped ? '已出库' : '未出库'}"></span></td>
@@ -6137,7 +6153,10 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
         async function copyRedemptionLink(button) {
             const cdk = button.dataset.code;
             try {
-                const link = new URL(button.dataset.platform === 'gemini' ? '/gemini.html' : '/', location.origin);
+                const targetPath = button.dataset.platform === 'gemini'
+                    ? '/gemini.html'
+                    : (button.dataset.platform === 'claude' ? '/claude.html' : '/');
+                const link = new URL(targetPath, location.origin);
                 link.hash = new URLSearchParams({ cdk });
                 await copyText(link.href);
                 await markCDKShipped(cdk);
@@ -7489,10 +7508,14 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
         const billingState = { page: 1, pageSize: 20, total: 0 };
 
         function switchBillingPlatform() {
-            const google = document.getElementById('billing_platform')?.value === 'gemini';
+            const platform = document.getElementById('billing_platform')?.value || 'chatgpt';
             const plan = document.getElementById('billing_plan_type');
             if (plan) {
-                for (const option of plan.options) option.hidden = Boolean(option.value) && option.value.startsWith('gemini_') !== google;
+                for (const option of plan.options) {
+                    if (!option.value) { option.hidden = false; continue; }
+                    const optPlatform = option.value.startsWith('gemini_') ? 'gemini' : (option.value.startsWith('claude_') ? 'claude' : 'chatgpt');
+                    option.hidden = optPlatform !== platform;
+                }
                 plan.value = '';
             }
             const statusSel = document.getElementById('billing_status');
@@ -7546,7 +7569,7 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                 tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; color:var(--text-dim); padding:32px;">暂无账单记录</td></tr>`;
                 return;
             }
-            const planLabels = { plus: 'Plus', pro_5x: 'Pro 100', pro_20x: 'Pro 200', pro_500: 'Pro 500', gemini_ai_pro: 'Google AI Pro', gemini_ultra_5x: 'Google AI Ultra 5x', gemini_ultra_20x: 'Google AI Ultra 20x', gemini_ai_ultra: 'Google AI Ultra' };
+            const planLabels = { plus: 'Plus', pro_5x: 'Pro 100', pro_20x: 'Pro 200', pro_500: 'Pro 500', gemini_ai_pro: 'Google AI Pro', gemini_ultra_5x: 'Google AI Ultra 5x', gemini_ultra_20x: 'Google AI Ultra 20x', gemini_ai_ultra: 'Google AI Ultra', claude_pro: 'Claude Pro', claude_max_5x: 'Claude Max 5x', claude_max_20x: 'Claude Max 20x' };
             tbody.innerHTML = records.map(r => {
                 const time = r.payment_time ? new Date(r.payment_time).toLocaleString('zh-CN') : '-';
                 const statusClass = r.status === 'success' ? 'status-success' : 'status-failed';
@@ -8087,7 +8110,10 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                 gemini_ai_pro: 'Google AI Pro',
                 gemini_ultra_5x: 'Google AI Ultra 5x',
                 gemini_ultra_20x: 'Google AI Ultra 20x',
-                gemini_ai_ultra: 'Google AI Ultra'
+                gemini_ai_ultra: 'Google AI Ultra',
+                claude_pro: 'Claude Pro',
+                claude_max_5x: 'Claude Max 5x',
+                claude_max_20x: 'Claude Max 20x'
             };
             const current = sel.value || 'plus';
             sel.innerHTML = Object.keys(checkoutPlanMap).map((key) => {
@@ -8109,13 +8135,19 @@ http://USER-session-{session}:PASS@proxy.example.com:1000"></textarea>
                 input.dataset.autoValue = mapped;
             }
             const isGemini = planType.startsWith('gemini_');
+            const isClaude = planType.startsWith('claude_');
             if (sessionInput) {
                 sessionInput.placeholder = isGemini
                     ? '粘贴 Google Cookies JSON（登录 one.google.com 后用 Cookie-Editor 导出 google.com cookies[] 或 Cookie 请求头）'
-                    : '粘贴完整 Session JSON（从 chatgpt.com/api/auth/session 复制）';
+                    : (isClaude
+                        ? '粘贴 Claude Cookies JSON（登录 claude.ai 后用 Cookie-Editor 导出）或直接粘贴 sk-ant-sid... sessionKey'
+                        : '粘贴完整 Session JSON（从 chatgpt.com/api/auth/session 复制）');
             }
             if (isGemini && regionSel && !['PH', 'ID', 'US'].includes(regionSel.value)) {
                 regionSel.value = planType.includes('ultra') ? 'ID' : 'PH';
+                onCheckoutRegionChange();
+            } else if (isClaude && regionSel && !['US', 'SG', 'PH', 'ID', 'MY'].includes(regionSel.value)) {
+                regionSel.value = 'US';
                 onCheckoutRegionChange();
             }
         }

@@ -41,7 +41,7 @@ it('does not consume an already used code', async () => {
     expect(connection.execute).not.toHaveBeenCalled();
 });
 
-it('isolates ChatGPT and Gemini CDKs atomically in createActivationTask', async () => {
+it('isolates ChatGPT, Gemini, and Claude CDKs atomically in createActivationTask', async () => {
     connection.query.mockReset().mockResolvedValueOnce([[{ used_at: null, is_active: 1, type: '自助', plan_type: 'gemini_ultra_5x' }]]).mockResolvedValueOnce([[]]);
     expect(await store.createActivationTask(details)).toBeNull();
 
@@ -49,6 +49,13 @@ it('isolates ChatGPT and Gemini CDKs atomically in createActivationTask', async 
     const gemTask = await store.createActivationTask({ ...details, platform: 'gemini' });
     expect(gemTask.jobKey).toBeTruthy();
 
-    connection.query.mockReset().mockResolvedValueOnce([[{ used_at: null, is_active: 1, type: '自助', plan_type: 'plus' }]]).mockResolvedValueOnce([[]]);
+    connection.query.mockReset().mockResolvedValueOnce([[{ used_at: null, is_active: 1, type: '自助', plan_type: 'claude_max_5x' }]]).mockResolvedValueOnce([[]]);
+    const claudeTask = await store.createActivationTask({ ...details, platform: 'claude' });
+    expect(claudeTask.jobKey).toBeTruthy();
+
+    connection.query.mockReset().mockResolvedValueOnce([[{ used_at: null, is_active: 1, type: '自助', plan_type: 'claude_pro' }]]).mockResolvedValueOnce([[]]);
     expect(await store.createActivationTask({ ...details, platform: 'gemini' })).toBeNull();
+
+    connection.query.mockReset().mockResolvedValueOnce([[{ used_at: null, is_active: 1, type: '自助', plan_type: 'plus' }]]).mockResolvedValueOnce([[]]);
+    expect(await store.createActivationTask({ ...details, platform: 'claude' })).toBeNull();
 });

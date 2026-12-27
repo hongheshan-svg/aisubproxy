@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-brand-title="Claude 兑换">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="no-referrer">
+    <title>Claude 兑换 | GW-LINK</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/workspace.css?v=0.0.2">
+    <script defer src="/branding.js?v=20261116-logo2"></script>
+</head>
+<body class="recharge-page">
+    <div class="page-shell">
+        <nav class="site-topbar" aria-label="网站导航">
+            <a class="brand" href="/"><span class="brand-mark" data-brand-logo data-brand-size="36">GW</span><span><span data-brand-name>GW-LINK</span> <b>订阅中心</b></span></a>
+            <a class="utility-link" href="/subscription?platform=claude">订阅与账单 <span aria-hidden="true">↗</span></a>
+        </nav>
+        <nav class="platform-nav" aria-label="订阅平台">
+            <a href="/"><strong>ChatGPT</strong><span>Plus · Pro 100 / 200 / 500</span></a>
+            <a href="/gemini.html"><strong>Gemini</strong><span>AI Pro · Ultra 5x / 20x</span></a>
+            <a href="/claude.html" aria-current="page"><strong>Claude</strong><span>Pro · Max 5x / 20x</span></a>
+        </nav>
+
+        <div class="workspace-layout">
+            <section class="workspace-intro" aria-labelledby="claudeIntroTitle">
+                <header class="site-hero">
+                    <p class="intro-caption">Claude 自助订阅服务</p>
+                    <h1 id="claudeIntroTitle">开通 Claude，<br>一步直达。</h1>
+                    <p class="hero-subtitle">输入 Claude 兑换码并粘贴 claude.ai Cookies（或 sessionKey），系统会校验账号资格、锁定月付金额上限并通过卡池完成 Stripe 开通。</p>
+                </header>
+                <section class="plan-showcase" aria-label="支持的 Claude 套餐">
+                    <article class="plan-card"><div class="plan-card-head"><h3>Claude Pro</h3><span class="plan-tag">$20/月</span></div><p>日常主力 + Claude Code 与进阶模型</p></article>
+                    <article class="plan-card"><div class="plan-card-head"><h3>Claude Max 5x</h3><span class="plan-tag">$100/月</span></div><p>5 倍于 Pro 用量 + 高峰优先访问</p></article>
+                    <article class="plan-card"><div class="plan-card-head"><h3>Claude Max 20x</h3><span class="plan-tag">$200/月</span></div><p>20 倍旗舰用量 + 重度编码与多代理</p></article>
+                </section>
+                <p class="plan-footnote">默认美国免税区（US · USD）直付；支持 US / SG / PH / ID / MY。强制月付并自动关闭下期续费。</p>
+
+                <details class="faq-panel" open>
+                    <summary>如何获取 Claude Cookies / sessionKey？（无需提供密码）</summary>
+                    <p>1. 在浏览器安装 <strong>Cookie-Editor</strong> 扩展（点击下方 Chrome 或 Edge 官方商店直达链接）。</p>
+                    <p>2. 登录要开通的 Claude 账号并打开 <a href="https://claude.ai/settings/billing" target="_blank" rel="noopener noreferrer">claude.ai/settings/billing ↗</a> 确认当前为免费账号或待升级档位。</p>
+                    <p>3. 在 claude.ai 页面点击浏览器右上角 Cookie-Editor 图标 → 点击 <strong>Export → Export as JSON</strong>，粘贴到右侧输入框即可（也支持直接粘贴 <code>sk-ant-sid...</code> 格式的 <code>sessionKey</code>）。</p>
+                    <div class="session-entry">
+                        <a href="https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm" target="_blank" rel="noopener noreferrer">安装 Cookie-Editor (Chrome) ↗</a>
+                        <a href="https://microsoftedge.microsoft.com/addons/detail/cookie-editor/hiahcpjfbpfhljafmjblmjlhpcfephhd" target="_blank" rel="noopener noreferrer">安装 Cookie-Editor (Edge) ↗</a>
+                        <a href="https://claude.ai/settings/billing" target="_blank" rel="noopener noreferrer">打开 Claude 账单页 ↗</a>
+                    </div>
+                </details>
+            </section>
+
+            <main class="recharge-card" id="claudeRedeemMain">
+                <div class="card-head">
+                    <div>
+                        <h2>兑换 Claude 订阅</h2>
+                        <p>验证兑换码后，粘贴 claude.ai Cookies 或 sessionKey 提交</p>
+                    </div>
+                    <span id="flowStatusBadge" class="flow-badge pending">待开始</span>
+                </div>
+
+                <div class="stepper" id="flowStepper">
+                    <div class="step-item active" data-step="1">
+                        <span class="step-num">1</span>
+                        <span class="step-label">输入卡密</span>
+                    </div>
+                    <div class="step-line"></div>
+                    <div class="step-item" data-step="2">
+                        <span class="step-num">2</span>
+                        <span class="step-label">粘贴凭证</span>
+                    </div>
+                    <div class="step-line"></div>
+                    <div class="step-item" data-step="3">
+                        <span class="step-num">3</span>
+                        <span class="step-label">完成开通</span>
+                    </div>
+                </div>
+
+                <div class="notice-banner">
+                    <span class="notice-symbol" aria-hidden="true">i</span>
+                    <p>系统强制校验月付金额上限，前置资格检查或风控拦截时兑换码会自动退回，不会扣除。</p>
+                </div>
+
+                <nav class="tab-nav" aria-label="兑换与查询">
+                    <button class="tab-btn active" data-tab="redeem" aria-pressed="true">兑换开通</button>
+                    <button class="tab-btn" data-tab="query" aria-pressed="false">查询状态</button>
+                </nav>
+
+                <div id="redeemSection">
+                    <div id="step1">
+                        <label class="field-label" for="cdkInput">Claude 兑换码</label>
+                        <section class="input-group">
+                            <input type="text" id="cdkInput" placeholder="粘贴您的 Claude 兑换码" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off">
+                            <button id="redeemBtn" class="btn-primary"><span class="btn-text">验证兑换码</span>
+                                <div class="loader"></div>
+                            </button>
+                        </section>
+                    </div>
+
+                    <div id="step2" style="display: none;">
+                        <div id="redeemCdkInfo" class="cdk-confirmed" style="display:none;"></div>
+                        <div id="redeemPlanInfo" class="plan-confirmed" style="display:none;"></div>
+                        <label class="field-label" for="regionSelect">目标计费地区</label>
+                        <section class="input-group" style="margin-bottom: 12px;">
+                            <select id="regionSelect" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border, #d0d7de);background:var(--surface, #fff);color:inherit;">
+                                <option value="US" selected>美国免税 (US · USD)</option>
+                                <option value="SG">新加坡 (SG · SGD)</option>
+                                <option value="PH">菲律宾 (PH · PHP)</option>
+                                <option value="ID">印尼 (ID · IDR)</option>
+                                <option value="MY">马来西亚 (MY · MYR)</option>
+                            </select>
+                        </section>
+                        <label class="field-label" for="cookieInput">粘贴 Claude Cookies JSON 或 sessionKey</label>
+                        <section class="input-group">
+                            <div class="textarea-wrapper">
+                                <a href="https://claude.ai/settings/billing" target="_blank" rel="noopener noreferrer" class="get-token-btn-floating">打开 Claude</a>
+                                <textarea id="cookieInput" placeholder="粘贴从 Cookie-Editor 导出的 claude.ai Cookies JSON（需含 sessionKey），或直接粘贴 sk-ant-sid... sessionKey" rows="6" spellcheck="false" autocomplete="off"></textarea>
+                            </div>
+                            <button id="startBtn" class="btn-primary btn-lg"><span class="btn-text">校验并开始开通</span>
+                                <div class="loader"></div>
+                            </button>
+                            <p id="cookieHint" class="field-hint">仅用于本次订阅校验与开通，不要求输入密码。尚未安装扩展？<a href="https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm" target="_blank" rel="noopener noreferrer">Chrome 安装 Cookie-Editor ↗</a> · <a href="https://microsoftedge.microsoft.com/addons/detail/cookie-editor/hiahcpjfbpfhljafmjblmjlhpcfephhd" target="_blank" rel="noopener noreferrer">Edge 安装 ↗</a></p>
+                            <button id="backToStep1" class="btn-secondary">返回重新输入卡密</button>
+                        </section>
+                    </div>
+                </div>
+
+                <div id="querySection" style="display: none;">
+                    <label class="field-label" for="queryInput">查询 Claude 订单状态</label>
+                    <section class="input-group">
+                        <input type="text" id="queryInput" placeholder="请输入要查询的兑换码" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off">
+                        <button id="queryBtn" class="btn-primary"><span class="btn-text">查询状态</span>
+                            <div class="loader"></div>
+                        </button>
+                    </section>
+                </div>
+
+                <div id="taskProgress" class="task-progress" style="display: none;">
+                    <div class="task-progress-header">
+                        <span>开通进度</span>
+                        <b id="taskProgressPercent">0%</b>
+                    </div>
+                    <div class="task-progress-track" role="progressbar" aria-label="开通进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <div id="taskProgressBar" class="task-progress-bar"></div>
+                    </div>
+                    <p id="taskProgressText" class="task-progress-text"></p>
+                </div>
+                <div id="statusMessage" class="status-message" role="status" aria-live="polite"></div>
+            </main>
+        </div>
+
+        <footer class="site-footer"><span><span data-brand-name>GW-LINK</span> 订阅中心</span><span>Claude 自助兑换 · Pro / Max 5x / Max 20x</span></footer>
+    </div>
+
+    <script src="/client.js" defer></script>
+    <script src="/claude.js?v=0.0.1" defer></script>
+</body>
+</html>

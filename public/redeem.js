@@ -206,6 +206,10 @@
                 location.assign('/gemini.html#' + new URLSearchParams({ cdk }));
                 return;
             }
+            if (result.data?.plan_type?.startsWith('claude_')) {
+                location.assign('/claude.html#' + new URLSearchParams({ cdk }));
+                return;
+            }
             if (result.data?.jobKey) { track(result.data.jobKey); return; }
             showAccountStep(PLAN_LABELS[result.data?.plan_type] || PLAN_LABELS.plus);
             flow(2, 'cdk_ok');
@@ -291,6 +295,52 @@
     document.querySelectorAll('.tab-btn').forEach(button => button.addEventListener('click', () => { if (!busy) switchTab(button.dataset.tab); }));
     [['cdkInput', 'redeemBtn'], ['queryInput', 'queryBtn']].forEach(([input, button]) => $(input).addEventListener('keydown', event => { if (event.key === 'Enter') $(button).click(); }));
 
+    // 首页三大平台 Tab 切换（ChatGPT / Gemini / Claude 保姆级充值说明）
+    const PLATFORM_CARD_COPY = {
+        chatgpt: {
+            title: '兑换 ChatGPT 订阅',
+            desc: '验证兑换码后，粘贴 ChatGPT Session JSON 即可开通',
+            label: 'ChatGPT 兑换码（也支持输入 Gemini / Claude 自动跳转）',
+            placeholder: '粘贴您的 ChatGPT 兑换码'
+        },
+        gemini: {
+            title: '兑换 Gemini 订阅',
+            desc: '输入 Gemini 兑换码验证后，自动进入 Gemini 粘贴 Cookies 流程',
+            label: 'Gemini 兑换码（验证后自动进入 Gemini 开通页）',
+            placeholder: '粘贴您的 Gemini 兑换码'
+        },
+        claude: {
+            title: '兑换 Claude 订阅',
+            desc: '输入 Claude 兑换码验证后，自动进入 Claude 粘贴凭证流程',
+            label: 'Claude 兑换码（验证后自动进入 Claude 开通页）',
+            placeholder: '粘贴您的 Claude 兑换码'
+        }
+    };
+    function selectPlatformTab(platform) {
+        const key = PLATFORM_CARD_COPY[platform] ? platform : 'chatgpt';
+        document.querySelectorAll('[data-platform-tab]').forEach(btn => {
+            const active = btn.dataset.platformTab === key;
+            btn.setAttribute('aria-selected', String(active));
+        });
+        document.querySelectorAll('.guide-panel').forEach(panel => {
+            const active = panel.id === `panel-${key}`;
+            panel.classList.toggle('active', active);
+            panel.hidden = !active;
+        });
+        const copy = PLATFORM_CARD_COPY[key];
+        if ($('redeemCardTitle')) $('redeemCardTitle').textContent = copy.title;
+        if ($('redeemCardDesc')) $('redeemCardDesc').textContent = copy.desc;
+        if ($('cdkInputLabel')) $('cdkInputLabel').textContent = copy.label;
+        if ($('cdkInput')) $('cdkInput').placeholder = copy.placeholder;
+    }
+    document.querySelectorAll('[data-platform-tab]').forEach(btn => {
+        btn.addEventListener('click', () => selectPlatformTab(btn.dataset.platformTab));
+    });
+    const initialPlatform = new URLSearchParams(location.search).get('platform');
+    if (initialPlatform && PLATFORM_CARD_COPY[initialPlatform]) {
+        selectPlatformTab(initialPlatform);
+    }
+
     const runtimePoller = createPoller(async () => {
         try {
             const result = await requestJson('/api/public/runtime');
@@ -301,6 +351,12 @@
             const gRegions = Array.isArray(g?.regions) && g.regions.length ? `（${g.regions.join(' / ')}）` : '';
             $('geminiAvailability').textContent = result.runtime?.maintenance ? 'Gemini · 维护中' : g
                 ? `Gemini · AI Pro / Ultra 5x / Ultra 20x 可用${gRegions}` : 'Gemini · 状态未知';
+            const c = result.runtime?.claude;
+            const cRegions = Array.isArray(c?.regions) && c.regions.length ? `（${c.regions.join(' / ')}）` : '';
+            if ($('claudeAvailability')) {
+                $('claudeAvailability').textContent = result.runtime?.maintenance ? 'Claude · 维护中' : c
+                    ? `Claude · Pro / Max 5x / Max 20x 可用${cRegions}` : 'Claude · 状态未知';
+            }
             const full = active >= max;
             const maintenance = result.runtime?.maintenance;
             $('publicForegroundSlots').textContent = `${active} / ${max}`;
@@ -314,6 +370,7 @@
             }
         } catch (error) {
             $('geminiAvailability').textContent = 'Gemini · 状态暂不可用';
+            if ($('claudeAvailability')) $('claudeAvailability').textContent = 'Claude · 状态暂不可用';
             $('publicForegroundSlots').textContent = '—';
             $('publicForegroundSlotsMeta').textContent = '连接暂不可用，正在自动重试。';
             $('publicRuntimeCard').className = 'public-runtime-panel';

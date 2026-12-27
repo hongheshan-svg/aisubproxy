@@ -27,14 +27,14 @@
                 <header class="site-hero">
                     <p class="intro-caption">Gemini 自助订阅服务</p>
                     <h1 id="geminiIntroTitle">开通 Google AI，<br>一步直达。</h1>
-                    <p class="hero-subtitle">输入 Gemini 兑换码并粘贴 Google Cookies，系统会先校验账号资格与目标地区价格上限，再完成开通。</p>
+                    <p class="hero-subtitle">输入 Gemini 兑换码并粘贴 Google Cookies，系统会先校验账号资格与月付金额上限，再完成开通。</p>
                 </header>
                 <section class="plan-showcase" aria-label="支持的 Gemini 套餐">
                     <article class="plan-card"><div class="plan-card-head"><h3>Google AI Pro</h3><span class="plan-tag">推荐 PH</span></div><p>Gemini 进阶用量 + Google One 云盘</p></article>
                     <article class="plan-card"><div class="plan-card-head"><h3>Google AI Ultra 5x</h3><span class="plan-tag">推荐 ID</span></div><p>5x 旗舰用量 + 20 TB 云盘</p></article>
                     <article class="plan-card"><div class="plan-card-head"><h3>Google AI Ultra 20x</h3><span class="plan-tag">推荐 ID</span></div><p>20x 顶配用量 + 30 TB 云盘</p></article>
                 </section>
-                <p class="plan-footnote">支持计费地区：菲律宾 (PH) · 印尼 (ID) · 美国 (US)。绝不扣您账号原有个人卡，开通后自动关闭下期续费。</p>
+                <p class="plan-footnote">系统自动匹配默认计费线路，绝不扣您账号原有个人卡，开通后自动关闭下期续费。</p>
 
                 <details class="faq-panel" open>
                     <summary>如何获取 Google Cookies？（无需提供密码）</summary>
@@ -100,14 +100,6 @@
                     <div id="step2" style="display: none;">
                         <div id="redeemCdkInfo" class="cdk-confirmed" style="display:none;"></div>
                         <div id="redeemPlanInfo" class="plan-confirmed" style="display:none;"></div>
-                        <label class="field-label" for="regionSelect">目标计费地区</label>
-                        <section class="input-group" style="margin-bottom: 12px;">
-                            <select id="regionSelect" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border, #d0d7de);background:var(--surface, #fff);color:inherit;">
-                                <option value="PH">菲律宾 (PH · PHP)</option>
-                                <option value="ID">印尼 (ID · IDR)</option>
-                                <option value="US">美国 (US · USD)</option>
-                            </select>
-                        </section>
                         <label class="field-label" for="cookieInput">粘贴 Google Cookies（JSON 数组或 Cookie 请求头）</label>
                         <section class="input-group">
                             <div class="textarea-wrapper">
@@ -147,7 +139,7 @@
             </main>
         </div>
 
-        <footer class="site-footer"><span><span data-brand-name>GW-LINK</span> 订阅中心</span><span>Gemini 自助兑换 · PH / ID / US</span></footer>
+        <footer class="site-footer"><span><span data-brand-name>GW-LINK</span> 订阅中心</span><span>Gemini 自助兑换 · Pro / Ultra 5x / Ultra 20x</span></footer>
     </div>
 
     <script src="/client.js" defer></script>

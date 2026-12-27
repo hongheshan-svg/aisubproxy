@@ -348,14 +348,12 @@
             const active = Math.max(0, Number(result.runtime?.active_foreground_jobs) || 0);
             const max = Math.max(1, Number(result.runtime?.max_foreground_jobs) || 1);
             const g = result.runtime?.gemini;
-            const gRegions = Array.isArray(g?.regions) && g.regions.length ? `（${g.regions.join(' / ')}）` : '';
             $('geminiAvailability').textContent = result.runtime?.maintenance ? 'Gemini · 维护中' : g
-                ? `Gemini · AI Pro / Ultra 5x / Ultra 20x 可用${gRegions}` : 'Gemini · 状态未知';
+                ? 'Gemini · AI Pro / Ultra 5x / Ultra 20x 可用' : 'Gemini · 状态未知';
             const c = result.runtime?.claude;
-            const cRegions = Array.isArray(c?.regions) && c.regions.length ? `（${c.regions.join(' / ')}）` : '';
             if ($('claudeAvailability')) {
                 $('claudeAvailability').textContent = result.runtime?.maintenance ? 'Claude · 维护中' : c
-                    ? `Claude · Pro / Max 5x / Max 20x 可用${cRegions}` : 'Claude · 状态未知';
+                    ? 'Claude · Pro / Max 5x / Max 20x 可用' : 'Claude · 状态未知';
             }
             const full = active >= max;
             const maintenance = result.runtime?.maintenance;

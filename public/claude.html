@@ -34,7 +34,7 @@
                     <article class="plan-card"><div class="plan-card-head"><h3>Claude Max 5x</h3><span class="plan-tag">$100/月</span></div><p>5 倍于 Pro 用量 + 高峰优先访问</p></article>
                     <article class="plan-card"><div class="plan-card-head"><h3>Claude Max 20x</h3><span class="plan-tag">$200/月</span></div><p>20 倍旗舰用量 + 重度编码与多代理</p></article>
                 </section>
-                <p class="plan-footnote">默认美国免税区（US · USD）直付；支持 US / SG / PH / ID / MY。强制月付并自动关闭下期续费。</p>
+                <p class="plan-footnote">系统自动匹配默认计费线路，强制月付并自动关闭下期续费，绝不扣您账号原有个人卡。</p>
 
                 <details class="faq-panel" open>
                     <summary>如何获取 Claude Cookies / sessionKey？（无需提供密码）</summary>
@@ -99,16 +99,6 @@
                     <div id="step2" style="display: none;">
                         <div id="redeemCdkInfo" class="cdk-confirmed" style="display:none;"></div>
                         <div id="redeemPlanInfo" class="plan-confirmed" style="display:none;"></div>
-                        <label class="field-label" for="regionSelect">目标计费地区</label>
-                        <section class="input-group" style="margin-bottom: 12px;">
-                            <select id="regionSelect" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border, #d0d7de);background:var(--surface, #fff);color:inherit;">
-                                <option value="US" selected>美国免税 (US · USD)</option>
-                                <option value="SG">新加坡 (SG · SGD)</option>
-                                <option value="PH">菲律宾 (PH · PHP)</option>
-                                <option value="ID">印尼 (ID · IDR)</option>
-                                <option value="MY">马来西亚 (MY · MYR)</option>
-                            </select>
-                        </section>
                         <label class="field-label" for="cookieInput">粘贴 Claude Cookies JSON 或 sessionKey</label>
                         <section class="input-group">
                             <div class="textarea-wrapper">

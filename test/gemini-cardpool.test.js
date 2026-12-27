@@ -57,9 +57,9 @@ describe('Gemini regions and price-cap guardrails (PH / ID / US)', () => {
         expect(isGeminiSupportedRegion('US')).toBe(true);
         expect(isGeminiSupportedRegion('TR')).toBe(false);
         expect(resolveGeminiPlan(GEMINI_AI_PRO).defaultRegion).toBe('PH');
-        expect(resolveGeminiPlan(GEMINI_ULTRA_5X).defaultRegion).toBe('ID');
-        expect(resolveGeminiPlan(GEMINI_ULTRA_20X).defaultRegion).toBe('ID');
-        expect(resolveGeminiPlan(GEMINI_AI_ULTRA).defaultRegion).toBe('ID');
+        expect(resolveGeminiPlan(GEMINI_ULTRA_5X).defaultRegion).toBe('PH');
+        expect(resolveGeminiPlan(GEMINI_ULTRA_20X).defaultRegion).toBe('PH');
+        expect(resolveGeminiPlan(GEMINI_AI_ULTRA).defaultRegion).toBe('PH');
         // Ensure all Gemini plan_type IDs fit in MySQL cdk_codes.plan_type VARCHAR(16)
         for (const id of [GEMINI_AI_PRO, GEMINI_ULTRA_5X, GEMINI_ULTRA_20X, GEMINI_AI_ULTRA]) {
             expect(id.length).toBeLessThanOrEqual(16);

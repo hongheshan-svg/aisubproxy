@@ -8,7 +8,6 @@
         claude_max_5x: 'Claude Max 5x',
         claude_max_20x: 'Claude Max 20x'
     };
-    const VALID_REGIONS = new Set(['US', 'SG', 'PH', 'ID', 'MY']);
     const SESSION_KEY_RE = /^sk-ant-sid[a-zA-Z0-9_-]{20,}$/;
     const STORAGE_KEY = 'kc.pendingClaudeActivation';
     const terminal = new Set(['success', 'failed', 'manual', 'maintenance']);
@@ -35,7 +34,6 @@
     function lock(value) {
         busy = value;
         $('cookieInput').disabled = value;
-        $('regionSelect').disabled = value;
         $('backToStep1').disabled = value;
         document.querySelectorAll('.tab-btn').forEach(b => { b.disabled = value; });
         loading($('startBtn'), value, value ? '正在处理，请稍候' : '校验并开始开通');
@@ -74,16 +72,13 @@
             $('queryInput').focus();
         }
     }
-    function showCredentialStep(planLabel, defaultRegion) {
+    function showCredentialStep(planLabel) {
         $('step1').style.display = 'none';
         $('step2').style.display = 'block';
         $('redeemCdkInfo').textContent = `已验证兑换码　${verifiedCdk}`;
         $('redeemCdkInfo').style.display = 'block';
         $('redeemPlanInfo').textContent = planLabel ? `开通套餐　${planLabel}` : 'Claude 任务已创建';
         $('redeemPlanInfo').style.display = 'block';
-        if (defaultRegion && VALID_REGIONS.has(defaultRegion)) {
-            $('regionSelect').value = defaultRegion;
-        }
     }
 
     function parseClaudeCredentialInput() {
@@ -240,8 +235,7 @@
             verifiedCdk = cdk;
             if (result.data?.jobKey) { track(result.data.jobKey); return; }
             showCredentialStep(
-                result.data?.plan_label || PLAN_LABELS[planType] || 'Claude',
-                result.data?.default_region || 'US'
+                result.data?.plan_label || PLAN_LABELS[planType] || 'Claude'
             );
             flow(2, 'cdk_ok');
             $('statusMessage').style.display = 'none';
@@ -270,8 +264,7 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     cdk: verifiedCdk,
-                    session: parsed.raw,
-                    region: $('regionSelect').value
+                    session: parsed.raw
                 })
             });
             if (!result.success || !result.jobKey) throw new Error(result.message || '未能创建任务');
